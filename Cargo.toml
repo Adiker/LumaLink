@@ -6,13 +6,18 @@ license = "GPL-3.0-only"
 description = "Desktop controller for Bluetooth Low Energy lights"
 publish = false
 
+[features]
+default = ["software"]
+software = ["slint/renderer-software"]
+femtovg = ["slint/renderer-femtovg"]
+
 [dependencies]
 btleplug = "=0.13.6"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 slint = { version = "=1.19.1", default-features = false, features = [
-    "std", "compat-1-18", "backend-winit", "renderer-software", "accessibility",
+    "std", "compat-1-18", "backend-winit", "accessibility",
 ] }
 tokio = { version = "=1.54.2", features = ["rt", "time", "sync", "macros"] }
 uuid = "1"

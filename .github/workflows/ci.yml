@@ -10,6 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025]
+        renderer: [software, femtovg]
+    env:
+      RENDERER: ${{ matrix.renderer }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -42,17 +45,17 @@ jobs:
 
       - name: Compare native dependencies with license audit
         run: |
-          cargo tree --locked -e features > target/reports/features.txt
-          cargo tree --locked -d > target/reports/duplicates.txt
-          python scripts/check_licenses.py
+          cargo tree --locked --no-default-features --features "$RENDERER" -e features > target/reports/features.txt
+          cargo tree --locked --no-default-features --features "$RENDERER" -d > target/reports/duplicates.txt
+          python scripts/check_licenses.py --renderer "$RENDERER"
 
       - name: Save dependency reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reports-${{ matrix.os }}
+          name: reports-${{ matrix.os }}-${{ matrix.renderer }}
           path: target/reports/
 
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-      - run: cargo build --release --locked
+      - run: cargo clippy --locked --no-default-features --features "$RENDERER" --all-targets -- -D warnings
+      - run: cargo test --locked --no-default-features --features "$RENDERER"
+      - run: cargo build --release --locked --no-default-features --features "$RENDERER"

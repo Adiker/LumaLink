@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { Button, ComboBox, Palette } from "std-widgets.slint";
+
+component Metric inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 6px;
+    Text { text: root.label; font-size: 14px; color: Palette.foreground; opacity: 0.72; }
+    Text { text: root.value; font-size: 20px; font-weight: 600; color: Palette.foreground; }
+}
+
+export component MainWindow inherits Window {
+    title: "LumaLink";
+    preferred-width: 1200px;
+    preferred-height: 800px;
+    min-width: 680px;
+    min-height: 480px;
+    background: Palette.background;
+    in property <string> renderer;
+    callback close-requested();
+    private property <float> scale: 1px / 1phx;
+
+    VerticalLayout {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        padding: 32px;
+        spacing: 20px;
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 32px; height: 32px; border-radius: 10px;
+                background: @linear-gradient(140deg, #00a99f, #5645dc);
+                Text { text: "L"; color: white; font-size: 22px; font-weight: 800; horizontal-alignment: center; }
+            }
+            Text { text: "LumaLink"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: "Motyw"; color: Palette.foreground; }
+            theme := ComboBox {
+                width: 176px;
+                accessible-label: "Motyw";
+                model: ["Systemowy", "Jasny", "Ciemny"];
+                current-index: 0;
+                selected(value) => {
+                    Palette.color-scheme = self.current-index == 1 ? ColorScheme.light :
+                        self.current-index == 2 ? ColorScheme.dark : ColorScheme.unknown;
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(760px, root.width - 80px);
+                spacing: 24px;
+                Text { text: "Podgląd renderowania"; font-size: 30px; font-weight: 700; color: Palette.foreground; }
+                Rectangle {
+                    min-height: 144px;
+                    max-height: 248px;
+                    preferred-height: 240px;
+                    border-radius: 20px;
+                    background: @linear-gradient(110deg, #23135c 0%, #6448eb 23%, #009ebf 47%, #45dfb8 64%, #ffdb82 85%, #ff7157 100%);
+                    for i in 23 : Rectangle {
+                        x: (parent.width - self.width) * (i + 1) / 24;
+                        y: (parent.height - self.height) / 2;
+                        width: 5px;
+                        height: parent.height * (0.36 + 0.22 * Math.sin(i * 35deg));
+                        background: #ffffffcc;
+                        border-radius: 2.5px;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 20px;
+                    Metric { label: "Renderer"; value: root.renderer; }
+                    Metric { label: "Rozmiar w pikselach"; value: "\{round(root.width / 1phx)} × \{round(root.height / 1phx)}"; }
+                    Metric { label: "Skala"; value: "\{round(root.scale * 100)}%"; }
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            Text { text: "Slint   /   Fluent"; color: Palette.foreground; opacity: 0.72; }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: "Zamknij"; clicked => { root.close-requested(); } }
+        }
+    }
+}

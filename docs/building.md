@@ -27,7 +27,7 @@ cargo build --release --locked
 
 Na Windows można użyć `py -3` zamiast `python3`. Wynikiem jest
 `target/release/lumalink` lub `target/release/lumalink.exe`.
-Test uruchamia program i porównuje wypisaną wersję z manifestem.
+Test uruchamia program z opcją `--version` i porównuje wynik z manifestem.
 Nie wymaga sesji graficznej, adaptera ani usługi BlueZ.
 
 Po pobraniu zależności przez `cargo fetch --locked` i zainstalowaniu
@@ -35,8 +35,25 @@ toolchainu można powtórzyć budowę offline przez `cargo build --release --fro
 Zmiany zależności wymagają przeglądu Cargo.lock i [porównania licencji](licensing.md).
 
 [CI](../.github/workflows/ci.yml) wykonuje kontrole osobno na Ubuntu 24.04
-i Windows Server 2025 przy push i pull request. Artefakt każdego zadania
+i Windows Server 2025 dla obu rendererów przy push i pull request. Artefakt każdego zadania
 zawiera wersje narzędzi, graf funkcji, duplikaty oraz raport licencji.
+
+## Etap 02
+
+Domyślna funkcja `software` włącza renderer programowy. FemtoVG wymaga
+OpenGL oraz wyłączenia domyślnej funkcji. Obie kompilacje zapisują program
+pod tą samą nazwą. Aby zachować je równocześnie, użyj różnych katalogów.
+
+```sh
+cargo build --locked --release --target-dir target/software --no-default-features --features software
+cargo build --locked --release --target-dir target/femtovg --no-default-features --features femtovg
+cargo clippy --locked --all-targets --no-default-features --features femtovg -- -D warnings
+cargo test --locked --no-default-features --features femtovg
+python3 scripts/check_licenses.py --renderer femtovg
+```
+
+[Procedura pomiarów i wyniki](renderers.md) dotyczą wyłącznie statycznego
+okna. Warianty są rozłączne. Nie używaj `--all-features`.
 
 ## Wyniki Etapu 01 z 18 grudnia 2026
 

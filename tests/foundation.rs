@@ -3,6 +3,7 @@
 #[test]
 fn executable_reports_package_version() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_lumalink"))
+        .arg("--version")
         .output()
         .expect("could not start LumaLink");
     assert!(output.status.success());

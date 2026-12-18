@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Compare active Cargo packages with the approved software-renderer audit."""
+"""Compare active Cargo packages with the approved renderer audits."""
 
 import argparse
 import csv
@@ -14,9 +14,10 @@ TARGETS = {
 }
 
 
-def packages(target, edges):
+def packages(target, edges, renderer):
     tree = subprocess.check_output(
         ["cargo", "tree", "--locked", "--target", target, "--edges", edges,
+         "--no-default-features", "--features", renderer,
          "--prefix", "none", "--format", "{p}|{l}"],
         encoding="utf-8",
     )
@@ -33,7 +34,9 @@ def main():
     host = next(line.split()[1] for line in version.splitlines() if line.startswith("host:"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=TARGETS, default=host)
-    target = parser.parse_args().target
+    parser.add_argument("--renderer", choices=["software", "femtovg"], default="software")
+    args = parser.parse_args()
+    target = args.target
     if target not in TARGETS:
         parser.error("Pass --target for a supported Linux or Windows target.")
     platform = TARGETS[target]
@@ -41,19 +44,26 @@ def main():
         if TARGETS.get(host) != "linux" or platform != "windows":
             parser.error("Only Linux to Windows cross-compilation has an audit baseline.")
         platform = "windows-cross"
-    with Path("docs/license-baseline.tsv").open(encoding="utf-8") as source:
-        expected = sorted(
-            f"{row['package']}\t{row['version']}\t{row[platform]}\t{row['license']}"
-            for row in csv.DictReader(source, delimiter="\t") if row[platform] != "-"
-        )
+    audits = ["license-baseline.tsv"]
+    if args.renderer == "femtovg":
+        audits.append("license-femtovg-delta.tsv")
+    baseline = {}
+    for filename in audits:
+        with (Path("docs") / filename).open(encoding="utf-8") as source:
+            for row in csv.DictReader(source, delimiter="\t"):
+                baseline[row["package"], row["version"]] = row
+    expected = sorted(
+        f"{name}\t{version}\t{row[platform]}\t{row['license']}"
+        for (name, version), row in baseline.items() if row[platform] != "-"
+    )
 
-    all_deps = packages(target, "normal,build")
-    normal = packages(target, "normal,no-proc-macro")
+    all_deps = packages(target, "normal,build", args.renderer)
+    normal = packages(target, "normal,no-proc-macro", args.renderer)
     actual = sorted(
         f"{name}\t{version}\t{'R' if (name, version) in normal else 'B'}\t{license_id}"
         for (name, version), license_id in all_deps.items()
     )
-    report = Path("target/reports") / platform
+    report = Path("target/reports") / platform / args.renderer
     report.mkdir(parents=True, exist_ok=True)
     (report / "licenses.tsv").write_text(
         "package\tversion\trole\tlicense\n" + "\n".join(actual) + "\n", encoding="utf-8"

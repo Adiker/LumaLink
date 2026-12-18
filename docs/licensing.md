@@ -52,9 +52,24 @@ zmianie. Ponowić przy każdej zmianie Cargo.lock, funkcji lub toolchainu.
 Uruchom `python3 scripts/check_licenses.py` na każdym hoście. Na Linuksie
 dodatkowo można odtworzyć porównanie skrośne przez
 `python3 scripts/check_licenses.py --target x86_64-pc-windows-msvc`.
-Wyniki trafiają do `target/reports/<wariant>/licenses.tsv`. Różnica
+Wyniki trafiają do `target/reports/<platforma>/<renderer>/licenses.tsv`. Różnica
 kończy kontrolę błędem. Sprawdzono to na kopii z celowo zmienioną
 deklaracją ab_glyph 0.2.33.
+
+## Etap 02 · FemtoVG
+
+[Zmiany dla FemtoVG](license-femtovg-delta.tsv) zastępują odpowiednie
+wiersze bazowe według nazwy i wersji. Trzy kreski w kolumnach platform
+oznaczają usunięcie pakietu z aktywnego grafu. Kontrola przez
+`python3 scripts/check_licenses.py --renderer femtovg` obejmuje także
+zmianę roli libloading 0.8.9 na Windows. Dane z audytu zgadzają się
+z 366 pakietami na Linuksie (288 R) i 281 dla Windows z hosta Linux
+(208 R). Kolumna natywna Windows dla FemtoVG jest przewidywaniem do
+sprawdzenia przez CI. Cztery zależności narzędzi hosta pozostają
+wyłącznie po stronie Linux. libloading należy teraz do grafu R na obu
+platformach. Dla i-slint-renderer-femtovg 1.19.1 wybieramy GPL-3.0-only.
+Przed dystrybucją sprawdzić także noty Khronos w źródłach khronos_api
+oraz generowanych powiązaniach OpenGL.
 
 ## Otwarte przed dystrybucją
 

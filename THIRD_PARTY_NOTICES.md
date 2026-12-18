@@ -20,7 +20,8 @@ Przy każdej adaptacji należy zachować nagłówki MIT oraz zapisać pierwotną
 Slint Developers, Slint i slint-build 1.19.1,
 [rewizja 5d235f5](https://github.com/slint-ui/slint/blob/5d235f5fbf237c74d18c1c6af4dd1821fe46acd0/LICENSE.md).
 Dla wszystkich dziesięciu pakietów Slint oferujących wybór w grafie bazowym
-wybrano [GPL-3.0-only](LICENSES/GPL-3.0-only.txt).
+wybrano [GPL-3.0-only](LICENSES/GPL-3.0-only.txt). Ten sam wybór obejmuje
+i-slint-renderer-femtovg 1.19.1 w [alternatywnym wariancie](docs/license-femtovg-delta.tsv).
 
 ## Pozostałe noty
 

@@ -1,0 +1,18 @@
+package	version	linux	windows-cross	windows	license
+ctor	0.10.1	-	-	-	Apache-2.0 OR MIT
+femtovg	0.28.0	R	R	R	MIT OR Apache-2.0
+fnv	1.0.7	R	R	R	Apache-2.0 / MIT
+gl_generator	0.14.0	B	B	B	Apache-2.0
+glow	0.18.0	R	R	R	MIT OR Apache-2.0 OR Zlib
+glutin-winit	0.5.0	R	R	R	MIT
+glutin	0.32.3	R	R	R	Apache-2.0
+glutin_egl_sys	0.7.1	R	R	R	Apache-2.0
+glutin_glx_sys	0.6.1	R	-	-	Apache-2.0
+glutin_wgl_sys	0.6.1	-	R	R	Apache-2.0
+i-slint-renderer-femtovg	1.19.1	R	R	R	GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+i-slint-renderer-software	1.19.1	-	-	-	GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+khronos_api	3.1.0	B	B	B	Apache-2.0
+libloading	0.8.9	R	R	R	ISC
+softbuffer	0.4.8	-	-	-	MIT OR Apache-2.0
+tiny-xlib	0.2.5	-	-	-	MIT OR Apache-2.0 OR Zlib
+xml-rs	0.8.29	B	B	B	MIT

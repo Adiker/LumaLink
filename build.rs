@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Check the host-side Slint compiler dependency before the first UI is added.
-use slint_build as _;
-
 fn main() {
-    println!("cargo::rerun-if-changed=build.rs");
+    let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
+    slint_build::compile_with_config("ui/main.slint", config).expect("compile LumaLink UI");
 }
