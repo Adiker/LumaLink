@@ -35,3 +35,9 @@ i-slint-renderer-femtovg 1.19.1 w [alternatywnym wariancie](docs/license-femtovg
 - Dla serde_json 1.0.157 wybrano [MIT](LICENSES/MIT.txt). Tekst pochodzi z pakietu źródłowego.
 - dpi 0.1.2 wymaga zachowania [Apache-2.0](LICENSES/Apache-2.0.txt) oraz [noty MIT dla libm](LICENSES/dpi-0.1.2-LIBM-MIT.txt).
 - [Dodatkowe noty cfg_aliases 0.2.2](LICENSES/cfg_aliases-0.2.2-NOTICES.md) towarzyszą źródłom tej zależności.
+
+W Etapie 05 na podstawie tej samej rewizji `fff0.ts` przeniesiono reguły
+nazw i możliwości do [modułu Rust](src/protocol/fff0.rs). Rozszerzono
+eksporter o przypadki rozpoznawania nazw z `frames.test.ts` i własne
+próby graniczne. [Wzorce profili](tests/fixtures/fff0/profiles.json)
+zawierają wyniki funkcji `matches` i `caps`.

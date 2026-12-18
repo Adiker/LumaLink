@@ -24,7 +24,7 @@ nazwę urządzenia i wariant. Wszystkie wpisy są odczytywane przez
 | `intro-off`, `connect`, `evening`, `switch` | 4 | Wyłączenie INTRO, połączenie, jasność 25% i RGB #FF7020, sekwencja RGB → efekt → szybkość → RGB → wyłączenie. |
 
 Rejestr dotyczy wyłącznie wyników poleceń fff0. Testy rozpoznawania nazw
-i możliwości z wierszy 95–110, 303–311 i 749 pozostają w Etapie 05.
+i możliwości z wierszy 95–110, 303–311 i 749 opisuje [Etap 05](fff0-identification.md).
 Asercje katalogowe 114–121 pokrywa pełny spis pozycji. Testy samych
 funkcji pomocniczych dla NaN i Infinity nie są wywołaniami sterownika,
 a te wartości nie są liczbami JSON. Pozostałe rodziny są poza zakresem.
@@ -71,7 +71,7 @@ git -C target/stage04/upstream fetch --depth=1 https://github.com/chameleonbr/LE
 node scripts/fff0/export.mts target/stage04/upstream
 ```
 
-Domyślnie eksport porównuje zawartość obu plików bajt po bajcie bez zapisu.
+Domyślnie eksport porównuje zawartość obu plików JSON i manifestu bajt po bajcie bez zapisu.
 Tylko jawne `--write` aktualizuje wzorce i [SHA256SUMS](../tests/fixtures/fff0/SHA256SUMS).
 Każdą aktualizację należy ocenić w oddzielnej zmianie. CI weryfikuje sumę
 i uruchamia testy Rust bez wykonywania kodu zewnętrznego projektu.

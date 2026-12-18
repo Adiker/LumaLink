@@ -38,6 +38,13 @@ try {
     const emitted: Row[] = JSON.parse(execFileSync(process.execPath, [emitter],
         { cwd: dir, encoding: 'utf8' })).filter((r: Row) => r.driver === 'fff0')
     assert.equal(emitted.length, 48)
+    const names = new Set([
+        '', 'MELK', 'XMELK-OA21', ' MELK-OW', 'ELK', 'ELK.BLEDOM', 'XSL_', 'CLK~',
+        'BLEDIM', 'LanQianTech', 'CoolLED', 'JDY-10', 'Ble_Light', 'Some Random Speaker',
+        'LEDBLE-00-9B07', 'LED_BLE_00203032', 'MELK-OB-1234', 'MELK-OB', 'MELK-',
+        'melk-oa21 a1', 'eLk-BLEDOM', 'Elk~A', 'elK_A', 'xSl-Light', 'clK-1',
+        'MELK-W', 'MELK-CT', 'melk-ow-1', 'melk-obct-1', 'MELK-OWCT', 'MELK-ŻW',
+    ])
     const cases: string[] = []
     const ids = new Set<string>()
 
@@ -60,6 +67,7 @@ try {
     function add(id: string, source: string, name: string, calls: Call[], expected?: string) {
         assert(!ids.has(id), id)
         ids.add(id)
+        names.add(name)
         const variant = name.startsWith('MELK-') ? 'melk' : 'lotus'
         const steps = calls.map(call => ({ call, expected: evaluate(name, call) }))
         if (expected !== undefined) assert.equal(steps[0].expected.frames[0], expected, id)
@@ -144,13 +152,20 @@ try {
         localTime: null, counter: null, advertisement: null, notifications: [],
     }
     const json = JSON.stringify(header).slice(0, -1) + ',\n"cases":[\n' + cases.join(',\n') + '\n]}\n'
-    const checksum = createHash('sha256').update(json).digest('hex') + '  vectors.json\n'
-    for (const [file, contents] of [['vectors.json', json], ['SHA256SUMS', checksum]]) {
+    const profiles = [...names].map(name => JSON.stringify({
+        name, caps: fff0.matches(name) ? fff0.caps(name) : null,
+    }))
+    const profileJson = '[\n' + profiles.join(',\n') + '\n]\n'
+    const files = [['vectors.json', json], ['profiles.json', profileJson]]
+    const checksum = files.map(([file, contents]) =>
+        createHash('sha256').update(contents).digest('hex') + '  ' + file + '\n').join('')
+    files.push(['SHA256SUMS', checksum])
+    for (const [file, contents] of files) {
         const path = join(output, file)
         if (update) writeFileSync(path, contents)
         else assert(readFileSync(path).equals(Buffer.from(contents)), file + ' differs from export')
     }
-    console.log(cases.length, 'cases;', checksum.trim())
+    console.log(cases.length, 'cases,', profiles.length, 'profiles\n' + checksum.trim())
 } finally {
     rmSync(dir, { recursive: true, force: true })
 }

@@ -3,3 +3,4 @@
 //! LumaLink desktop controller for Bluetooth Low Energy lights.
 
 pub mod model;
+pub mod protocol;

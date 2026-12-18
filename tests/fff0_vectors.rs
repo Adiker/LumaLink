@@ -265,3 +265,13 @@ fn rejects_truncation_extra_frames_reordering_and_status_changes() {
             .contains("no_frames")
     );
 }
+
+#[test]
+fn rust_identifies_every_typescript_vector_variant() {
+    let data = corpus();
+    assert_eq!(data.cases.len(), 427);
+    for case in data.cases {
+        let profile = lumalink::protocol::fff0::profile(&case.name).expect(&case.id);
+        assert_eq!(profile.key.variant, case.variant, "{}", case.id);
+    }
+}

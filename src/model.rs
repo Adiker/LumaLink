@@ -219,6 +219,7 @@ pub struct Capabilities {
     pub ct: bool,
     pub effects: Option<Catalog>,
     pub hardware_scenes: bool,
+    pub custom_sequence: bool,
     pub microphone: bool,
     pub speed: Option<RangeInclusive<Percent>>,
 }
