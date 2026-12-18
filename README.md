@@ -3,7 +3,8 @@
 LumaLink to projekt desktopowego kontrolera oświetlenia Bluetooth Low Energy
 dla Linuksa i Windows. Aplikacja wyświetla okno próbne Slint w stylu Fluent
 ze wzorcem graficznym i odczytem skali. Etap 03 dodaje do biblioteki
-[model domenowy](docs/model.md). Program nie korzysta jeszcze z Bluetooth.
+[model domenowy](docs/model.md). Etap 04 udostępnia [wzorce fff0](docs/fff0-vectors.md)
+do testów. Program nie korzysta jeszcze z Bluetooth.
 
 ```sh
 cargo run --release --locked

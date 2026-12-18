@@ -43,6 +43,10 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Verify fff0 reference checksum
+        working-directory: tests/fixtures/fff0
+        run: sha256sum --check SHA256SUMS
+
       - name: Compare native dependencies with license audit
         run: |
           cargo tree --locked --no-default-features --features "$RENDERER" -e features > target/reports/features.txt

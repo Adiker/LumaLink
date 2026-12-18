@@ -11,7 +11,12 @@ Copyright (c) 2026 LED Union contributors
 [Oryginalny plik LICENSE](https://github.com/chameleonbr/LED_UNION/blob/71b1f0425bdd387911a0fcf406cb6d70982091db/LICENSE)
 z rewizji `71b1f0425bdd387911a0fcf406cb6d70982091db` zachowano
 [bez zmian wraz z wyłączeniem gwarancji](LICENSES/LED_UNION-MIT.txt).
-W Etapie 01 nie przeniesiono kodu, zasobów ani danych protokołów.
+W Etapie 04 (18 grudnia 2026) zaadaptowano wejścia z
+`src/lib/protocol/frames.test.ts` i `tools/difftest/emit_ts_frames.ts`
+do [eksportera](scripts/fff0/export.mts). Z kodu `src/lib/protocol/fff0.ts`,
+`types.ts` i `effects.ts` wygenerowano [wektory testowe](tests/fixtures/fff0/vectors.json).
+Dodano przypadki graniczne i sekwencje, pominięto nazwy efektów.
+[Rejestr przypadków](docs/fff0-vectors.md) opisuje zakres adaptacji.
 Przy każdej adaptacji należy zachować nagłówki MIT oraz zapisać pierwotną
 ścieżkę, rewizję, autorów, datę i zakres zmian.
 
