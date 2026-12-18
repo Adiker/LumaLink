@@ -1,0 +1,58 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python-is-python3 pkg-config libdbus-1-dev libfontconfig1-dev
+
+      - name: Record project toolchain
+        run: |
+          mkdir -p target/reports
+          rustup show active-toolchain
+          {
+            rustc -vV
+            cargo -V
+            cargo fmt --version
+            cargo clippy -V
+            python --version
+          } | tee target/reports/versions.txt
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Compare native dependencies with license audit
+        run: |
+          cargo tree --locked -e features > target/reports/features.txt
+          cargo tree --locked -d > target/reports/duplicates.txt
+          python scripts/check_licenses.py
+
+      - name: Save dependency reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-${{ matrix.os }}
+          path: target/reports/
+
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked

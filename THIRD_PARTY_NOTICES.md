@@ -1,0 +1,31 @@
+# Komponenty zewnętrzne
+
+LumaLink jest objęty [GPL-3.0-only](COPYING). Wykaz wersji i deklaracji
+licencyjnych znajduje się w [tabeli audytu](docs/license-baseline.tsv).
+[Opis audytu](docs/licensing.md) wskazuje zakres kontroli i otwarte kwestie.
+
+## LED_UNION
+
+Copyright (c) 2026 LED Union contributors
+
+[Oryginalny plik LICENSE](https://github.com/chameleonbr/LED_UNION/blob/71b1f0425bdd387911a0fcf406cb6d70982091db/LICENSE)
+z rewizji `71b1f0425bdd387911a0fcf406cb6d70982091db` zachowano
+[bez zmian wraz z wyłączeniem gwarancji](LICENSES/LED_UNION-MIT.txt).
+W Etapie 01 nie przeniesiono kodu, zasobów ani danych protokołów.
+Przy każdej adaptacji należy zachować nagłówki MIT oraz zapisać pierwotną
+ścieżkę, rewizję, autorów, datę i zakres zmian.
+
+## Slint
+
+Slint Developers, Slint i slint-build 1.19.1,
+[rewizja 5d235f5](https://github.com/slint-ui/slint/blob/5d235f5fbf237c74d18c1c6af4dd1821fe46acd0/LICENSE.md).
+Dla wszystkich dziesięciu pakietów Slint oferujących wybór w grafie bazowym
+wybrano [GPL-3.0-only](LICENSES/GPL-3.0-only.txt).
+
+## Pozostałe noty
+
+- [btleplug 0.13.6 i Rumble](LICENSES/btleplug-0.13.6.md) zawierają noty Nonpolynomial i wcześniejszych autorów.
+- [Fragmenty Chromium w AccessKit](LICENSES/AccessKit-Chromium.txt) pochodzą z [repozytorium AccessKit](https://github.com/AccessKit/accesskit/blob/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE.chromium).
+- Dla serde_json 1.0.157 wybrano [MIT](LICENSES/MIT.txt). Tekst pochodzi z pakietu źródłowego.
+- dpi 0.1.2 wymaga zachowania [Apache-2.0](LICENSES/Apache-2.0.txt) oraz [noty MIT dla libm](LICENSES/dpi-0.1.2-LIBM-MIT.txt).
+- [Dodatkowe noty cfg_aliases 0.2.2](LICENSES/cfg_aliases-0.2.2-NOTICES.md) towarzyszą źródłom tej zależności.
