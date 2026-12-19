@@ -1,15 +1,17 @@
 # LumaLink
 
 LumaLink to projekt desktopowego kontrolera oświetlenia Bluetooth Low Energy
-dla Linuksa i Windows. Aplikacja wyświetla okno próbne Slint w stylu Fluent
-ze wzorcem graficznym i odczytem skali. Etap 03 dodaje do biblioteki
+dla Linuksa i Windows. Interfejs Slint umożliwia wyszukanie i połączenie
+jednego kontrolera fff0 oraz wysłanie poleceń zasilania, RGB i jasności.
+
+Etap 03 dodaje do biblioteki
 [model domenowy](docs/model.md). Etap 04 udostępnia [wzorce fff0](docs/fff0-vectors.md)
 do testów. Etap 05 dodaje [identyfikację fff0 i kontrolę GATT](docs/fff0-identification.md).
 Etap 06 udostępnia [kodery ramek i katalogi efektów](docs/fff0-encoding.md).
 Etap 07 dodaje [testowy symulator transportu BLE](docs/transport.md).
 Etap 08 łączy [sesje i kolejki poleceń](docs/sessions.md) z symulatorem.
 Etap 09 dodaje [adapter BlueZ i WinRT oraz diagnostykę BLE](docs/ble.md).
-Okno próbne Slint nadal nie uruchamia Bluetooth.
+Etap 10 łączy [panel Slint z sesją Tokio](docs/control.md).
 
 ```sh
 cargo run --release --locked
@@ -17,7 +19,8 @@ cargo run --release --locked --no-default-features --features femtovg
 ```
 
 Pierwsze polecenie uruchamia wariant Software, drugie FemtoVG z OpenGL.
-Opcja `--version` wypisuje wersję bez otwierania okna.
+Opcja `--version` wypisuje wersję bez otwierania okna. Opcja `--probe`
+uruchamia wzorzec graficzny z Etapu 02 bez uruchamiania Bluetooth.
 
 [Porównanie rendererów](docs/renderers.md) · [Budowanie i testy](docs/building.md) ·
 [Audyt zależności](docs/licensing.md) · [Noty autorów](THIRD_PARTY_NOTICES.md) ·

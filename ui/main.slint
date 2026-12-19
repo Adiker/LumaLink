@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { Button, ComboBox, Palette } from "std-widgets.slint";
+import { Button, ComboBox, Palette, Slider } from "std-widgets.slint";
 
 component Metric inherits VerticalLayout {
     in property <string> label;
@@ -7,6 +7,27 @@ component Metric inherits VerticalLayout {
     spacing: 6px;
     Text { text: root.label; font-size: 14px; color: Palette.foreground; opacity: 0.72; }
     Text { text: root.value; font-size: 20px; font-weight: 600; color: Palette.foreground; }
+}
+
+component Channel inherits HorizontalLayout {
+    in property <string> label;
+    in property <color> tint;
+    in property <bool> active;
+    in property <int> limit: 255;
+    in-out property <float> level;
+    spacing: 12px;
+    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.tint; }
+    Text { width: 20px; text: root.label; font-weight: 600; color: Palette.foreground; }
+    Slider {
+        accessible-label: root.label;
+        enabled: root.active;
+        maximum: root.limit; step: 1;
+        value <=> root.level;
+    }
+    Text {
+        width: 50px; horizontal-alignment: right; color: Palette.foreground;
+        text: round(root.level) + (root.limit == 100 ? "%" : "");
+    }
 }
 
 export component MainWindow inherits Window {
@@ -17,13 +38,27 @@ export component MainWindow inherits Window {
     min-height: 480px;
     background: Palette.background;
     in property <string> renderer;
+    in property <bool> probe;
+    in property <bool> idle: true;
+    in property <bool> scanning;
+    in property <bool> ready;
+    in property <bool> closing;
+    in property <string> status: "Włącz kontroler i wybierz „Szukaj”, aby znaleźć urządzenia w pobliżu.";
+    in property <[string]> devices;
+    in-out property <int> selection: 0;
+    callback search();
+    callback connect-device(int);
+    callback stop();
+    callback power(bool);
+    callback send-rgb(int, int, int);
+    callback brightness(int);
     callback close-requested();
     private property <float> scale: 1px / 1phx;
 
     VerticalLayout {
         x: 0px; y: 0px; width: root.width; height: root.height;
-        padding: 32px;
-        spacing: 20px;
+        padding: root.height < 630px ? 14px : 32px;
+        spacing: root.height < 630px ? 8px : 20px;
         HorizontalLayout {
             spacing: 12px;
             Rectangle {
@@ -46,7 +81,7 @@ export component MainWindow inherits Window {
             }
         }
         Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
+        if root.probe: HorizontalLayout {
             alignment: center;
             VerticalLayout {
                 width: min(760px, root.width - 80px);
@@ -75,9 +110,98 @@ export component MainWindow inherits Window {
                 }
             }
         }
+        if !root.probe: HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(860px, root.width - 64px);
+                spacing: root.height < 630px ? 10px : 22px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Urządzenie"; font-size: 19px; font-weight: 700; color: Palette.foreground; }
+                    ComboBox {
+                        accessible-label: "Urządzenie Bluetooth";
+                        horizontal-stretch: 1;
+                        enabled: root.idle && root.devices.length > 0;
+                        model: root.devices;
+                        current-index <=> root.selection;
+                    }
+                    Button {
+                        enabled: root.idle || root.scanning;
+                        primary: root.devices.length == 0;
+                        text: root.scanning ? "Anuluj" : "Szukaj";
+                        clicked => { if root.scanning { root.stop(); } else { root.search(); } }
+                    }
+                    Button {
+                        enabled: !root.scanning && !root.closing && root.devices.length > 0;
+                        primary: root.idle && root.devices.length > 0;
+                        text: root.idle || root.scanning ? "Połącz" : root.ready ? "Rozłącz" : "Anuluj";
+                        clicked => { if root.idle { root.connect-device(root.selection); } else { root.stop(); } }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle { width: 9px; height: 9px; border-radius: 5px;
+                        background: root.ready ? #10b981 : root.idle ? #93969f : #eba531; }
+                    Text { text: root.status; color: Palette.foreground; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: 24px;
+                    VerticalLayout {
+                        width: min(264px, root.width * 0.31);
+                        spacing: 12px;
+                        Rectangle {
+                            min-height: 136px;
+                            preferred-height: root.height < 630px ? 150px : 240px;
+                            border-radius: 16px;
+                            background: rgb(round(red.level), round(green.level), round(blue.level));
+                            Rectangle {
+                                height: 34px; width: 138px;
+                                x: (parent.width - self.width)/2; y: parent.height - self.height - 16px;
+                                border-radius: 17px; background: #101523cc;
+                                Text { color: white; text: "Podgląd koloru"; horizontal-alignment: center; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Button { text: "Włącz"; enabled: root.ready; clicked => { root.power(true); } }
+                            Button { text: "Wyłącz"; enabled: root.ready; clicked => { root.power(false); } }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: root.height < 630px ? 4px : 12px;
+                        HorizontalLayout {
+                            height: 34px;
+                            Text { text: "Kolor RGB"; font-size: 18px; font-weight: 600; color: Palette.foreground; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Button { text: "Wyślij kolor"; enabled: root.ready;
+                                clicked => { root.send-rgb(round(red.level), round(green.level), round(blue.level)); } }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        red := Channel { label: "R"; tint: #ed5459; level: 104; active: root.ready; }
+                        green := Channel { label: "G"; tint: #10b981; level: 80; active: root.ready; }
+                        blue := Channel { label: "B"; tint: #448aff; level: 230; active: root.ready; }
+                        Rectangle { vertical-stretch: 1; }
+                        Rectangle { height: 1px; background: Palette.foreground; opacity: 0.14; }
+                        HorizontalLayout {
+                            height: 34px;
+                            Text { text: "Jasność"; font-size: 18px; font-weight: 600; color: Palette.foreground; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Button { text: "Wyślij jasność"; enabled: root.ready;
+                                clicked => { root.brightness(round(light.level)); } }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        light := Channel { label: "☀"; tint: #edb230; level: 50; limit: 100; active: root.ready; }
+                    }
+                }
+                Text {
+                    text: "Suwaki pokazują wybrane wartości. Urządzenie nie potwierdza stanu światła.";
+                    color: Palette.foreground; opacity: 0.74; wrap: word-wrap;
+                }
+            }
+        }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            Text { text: "Slint   /   Fluent"; color: Palette.foreground; opacity: 0.72; }
+            Text { text: root.probe ? "Slint   /   Fluent" : "fff0  ·  eksperymentalny     /     " + root.renderer; color: Palette.foreground; opacity: 0.72; }
             Rectangle { horizontal-stretch: 1; }
             Button { text: "Zamknij"; clicked => { root.close-requested(); } }
         }

@@ -89,6 +89,29 @@ impl BleAdapter {
         })
     }
 
+    /// Subscribe before connecting so a short-lived connection cannot be missed.
+    /// The caller drops this stream when the corresponding session ends.
+    pub async fn disconnect_signal(
+        &self,
+        link: &BleLink,
+    ) -> Result<impl Future<Output = ()> + Send + use<>> {
+        let id = link.device.id();
+        let mut events = self
+            .central
+            .events()
+            .await
+            .map_err(failure(Phase::Connect))?;
+        Ok(async move {
+            while let Some(event) = events.next().await {
+                match event {
+                    CentralEvent::DeviceDisconnected(other) if other == id => break,
+                    CentralEvent::StateUpdate(CentralState::PoweredOff) => break,
+                    _ => {}
+                }
+            }
+        })
+    }
+
     pub async fn link(&self, binding: &Binding) -> Result<BleLink> {
         if binding.adapter != self.id {
             return Err(Error::NeedsRebinding);

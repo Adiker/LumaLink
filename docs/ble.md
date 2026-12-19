@@ -26,10 +26,11 @@ podtrzymywać skan.
 Tylko dla własnego, dostępnego kontrolera można jawnie zażądać odkrycia GATT.
 
 ```sh
-cargo run --locked --example ble_probe -- --gatt "MELK-OA21 A1"
+cargo run --locked --example ble_probe -- --gatt "MELK-OA21   A1"
 ```
 
-Program wymaga dokładnej nazwy z pominięciem wielkości liter ASCII,
+W przykładzie są trzy spacje przed `A1`, zgodnie z nazwą odczytaną
+na sprzęcie w [Etapie 10](control.md). Program wymaga dokładnej nazwy z pominięciem wielkości liter ASCII,
 jednego pasującego wpisu, bieżącej obserwacji i rozpoznania profilu.
 Nazwa sama w sobie nie uwierzytelnia urządzenia. Program pomija urządzenie
 zgłoszone jako już połączone. Limity wynoszą 15 s na połączenie, 20 s na
@@ -70,7 +71,7 @@ lub szczegółową przyczynę odrzucenia GATT, o ile system ją udostępnia.
 | Niedostępny stos | Proces z nieistniejącym adresem D-Bus zakończył się kodem 1 i komunikatem o adapterze oraz usłudze. Nie wyłączano fizycznego radia. |
 | Błędy i timeouty | [Testy kolektora](../tests/scan.rs) obejmują awarie startu, odczytu i zatrzymania, zawieszenie operacji i późną nazwę. [Testy profili](../tests/fff0_profiles.rs) sprawdzają odrzucenie niewłaściwego GATT. |
 | Windows x86_64 MSVC | Kompilacja skrośna cargo-xwin i testy bez sprzętu pod Wine dla Software oraz FemtoVG. Brak natywnej sesji Windows do sprawdzenia radia, skanowania, anulowania i GATT przez WinRT. |
-| Fizyczne GATT | W trzech pełnych skanach BlueZ nie było nazwy pasującej do fff0. Odkrywanie FFF0/FFF3 na kontrolerze pozostaje niepotwierdzone. |
+| Fizyczne GATT | W trzech pełnych skanach BlueZ nie było nazwy pasującej do fff0. Odkrycie FFF0/FFF3 potwierdzono później w [Etapie 10](control.md). |
 
 Dla każdego renderera na Linuksie przeszły 64 testy, w tym dwa testy
 dokumentacji. Osobno uruchomiono test sprzętowy zwolnienia skanera dla
