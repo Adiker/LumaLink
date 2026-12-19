@@ -6,6 +6,7 @@ ze wzorcem graficznym i odczytem skali. Etap 03 dodaje do biblioteki
 [model domenowy](docs/model.md). Etap 04 udostępnia [wzorce fff0](docs/fff0-vectors.md)
 do testów. Etap 05 dodaje [identyfikację fff0 i kontrolę GATT](docs/fff0-identification.md).
 Etap 06 udostępnia [kodery ramek i katalogi efektów](docs/fff0-encoding.md).
+Etap 07 dodaje [testowy symulator transportu BLE](docs/transport.md).
 Program nie korzysta jeszcze z Bluetooth.
 
 ```sh

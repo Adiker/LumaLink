@@ -165,13 +165,14 @@ fn catalogs_scenes_and_microphone_follow_the_variant() {
 const FFF1: u128 = 0x0000fff1_0000_1000_8000_00805f9b34fb;
 const WRITE: Characteristic = Characteristic {
     uuid: 0x0000fff3_0000_1000_8000_00805f9b34fb,
+    notify: false,
     write: true,
     write_without_response: false,
 };
-fn service(characteristics: &[Characteristic]) -> Service<'_> {
+fn service(characteristics: &[Characteristic]) -> Service {
     Service {
         uuid: 0x0000fff0_0000_1000_8000_00805f9b34fb,
-        characteristics,
+        characteristics: characteristics.to_vec(),
     }
 }
 
@@ -207,7 +208,7 @@ fn requires_writable_fff3_under_fff0_with_no_fallback() {
     );
     let other = Service {
         uuid: FFF1,
-        characteristics: &[WRITE],
+        characteristics: vec![WRITE],
     };
     assert_eq!(
         m.verify_gatt(&[service(&[wrong]), other]),

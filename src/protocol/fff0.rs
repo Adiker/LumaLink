@@ -4,6 +4,7 @@
 
 //! Pure fff0 identification and frame encoding. Advertised services alone cannot identify the protocol.
 
+pub use crate::model::gatt::{Characteristic, Service, WriteMode};
 use crate::model::{
     Candidate, Capabilities, Catalog, Driver, Output, Percent, Profile, ProfileKey, Verification,
 };
@@ -120,26 +121,6 @@ pub fn identify(candidate: &Candidate) -> Result<Match<'_>, NameError> {
     found.ok_or(error)
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct Characteristic {
-    pub uuid: u128,
-    pub write: bool,
-    pub write_without_response: bool,
-}
-
-/// Discovered GATT service, distinct from an advertised UUID.
-#[derive(Debug)]
-pub struct Service<'a> {
-    pub uuid: u128,
-    pub characteristics: &'a [Characteristic],
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteMode {
-    WithoutResponse,
-    WithResponse,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GattError {
     MissingService,
@@ -150,11 +131,11 @@ pub enum GattError {
 
 /// Require a recognized name and a writable FFF3 belonging to FFF0.
 impl Match<'_> {
-    pub fn verify_gatt(&self, services: &[Service<'_>]) -> Result<WriteMode, GattError> {
+    pub fn verify_gatt(&self, services: &[Service]) -> Result<WriteMode, GattError> {
         let mut targets = services
             .iter()
             .filter(|s| s.uuid == SERVICE)
-            .flat_map(|s| s.characteristics)
+            .flat_map(|s| &s.characteristics)
             .filter(|c| c.uuid == WRITE_CHAR);
         if targets.clone().any(|c| c.write_without_response) {
             return Ok(WriteMode::WithoutResponse);

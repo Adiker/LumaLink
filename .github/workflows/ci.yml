@@ -61,5 +61,5 @@ jobs:
           path: target/reports/
 
       - run: cargo clippy --locked --no-default-features --features "$RENDERER" --all-targets -- -D warnings
-      - run: cargo test --locked --no-default-features --features "$RENDERER"
+      - run: cargo test --locked --no-default-features --features "$RENDERER" -- --show-output
       - run: cargo build --release --locked --no-default-features --features "$RENDERER"

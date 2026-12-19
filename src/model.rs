@@ -3,6 +3,8 @@
 //! Domain data shared by the UI, coordinator and device drivers.
 //! Persistent IDs are assigned once by the caller, independently of discovery.
 
+pub mod gatt;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU8, NonZeroU128};
 use std::ops::RangeInclusive;
