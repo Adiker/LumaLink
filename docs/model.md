@@ -43,12 +43,12 @@ zmianę trybu, katalogi, grupy, sceny i wyniki częściowe. Dwa testy dokumentac
 wymagają odrzucenia przez kompilator niezgodnego typu ID i pary trybów.
 Uruchom je przez `cargo test --locked --test model` i `cargo test --locked --doc`.
 
-Aby sprawdzić niezależność biblioteki od zewnętrznych pakietów, można
-skompilować ją oraz uruchomić testy bez Cargo z katalogu projektu.
+Od Etapu 08 moduł aplikacji korzysta z Tokio. Aby sprawdzić niezależność
+samego modelu, skompiluj go i uruchom testy bez Cargo z katalogu projektu.
 
 ```sh
 mkdir -p target/stage03
-rustc --edition 2024 --crate-name lumalink --crate-type lib -D warnings src/lib.rs -o target/stage03/liblumalink.rlib
+(cd src && printf 'pub mod model;\n' | rustc --edition 2024 --crate-name lumalink --crate-type lib -D warnings - -o ../target/stage03/liblumalink.rlib)
 rustc --edition 2024 --test tests/model.rs --extern lumalink=target/stage03/liblumalink.rlib -o target/stage03/model
 target/stage03/model
 ```

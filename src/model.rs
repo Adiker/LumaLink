@@ -434,6 +434,8 @@ pub enum Phase {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperationError {
+    Interrupted,
+    InvalidBatch,
     Invalid(ModelError),
     AdapterUnavailable,
     PermissionDenied,
