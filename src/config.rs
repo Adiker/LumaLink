@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use lumalink::{
-    model::{Candidate, DeviceId, DeviceRecord},
+    model::{Candidate, DeviceId, DeviceRecord, Group, Output},
     protocol::fff0,
 };
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -36,6 +36,7 @@ pub struct Settings {
 pub struct Config {
     pub settings: Settings,
     pub devices: Vec<DeviceRecord>,
+    pub groups: Vec<Group>,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +48,20 @@ struct Header {
 #[serde(deny_unknown_fields)]
 struct Legacy {
     version: u64,
+    devices: Vec<DeviceRecord>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct V2 {
+    #[serde(rename = "version")]
+    _version: u64,
+    config: V2Data,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct V2Data {
+    settings: Settings,
     devices: Vec<DeviceRecord>,
 }
 
@@ -66,7 +81,7 @@ fn valid_text(value: &str) -> bool {
 }
 
 impl Config {
-    fn validate(&self) -> io::Result<()> {
+    pub fn validate(&self) -> io::Result<()> {
         let mut ids = HashSet::new();
         let mut bindings = HashSet::new();
         for d in &self.devices {
@@ -86,6 +101,24 @@ impl Config {
             {
                 return Err(io::Error::other(
                     "Nieprawidłowy lub powtórzony wpis urządzenia.",
+                ));
+            }
+        }
+        let mut group_ids = HashSet::new();
+        let mut names = HashSet::new();
+        for group in &self.groups {
+            let mut seen = HashSet::new();
+            if !valid_text(&group.name)
+                || group.name.chars().count() > 64
+                || !group_ids.insert(group.id)
+                || !names.insert(group.name.trim().to_lowercase())
+                || group.members().is_empty()
+                || group.members().iter().any(|e| {
+                    e.output != Output::Main || !ids.contains(&e.device) || !seen.insert(*e)
+                })
+            {
+                return Err(io::Error::other(
+                    "Sprawdź nazwę grupy (1–64 znaki, bez powtórzeń) i jej urządzenia.",
                 ));
             }
         }
@@ -175,6 +208,15 @@ impl Store {
             None => Config::default(),
             Some(bytes) => match serde_json::from_slice::<Header>(bytes)?.version {
                 VERSION => serde_json::from_slice::<Document>(bytes)?.config,
+                2 => {
+                    let old = serde_json::from_slice::<V2>(bytes)?.config;
+                    migrate = true;
+                    Config {
+                        settings: old.settings,
+                        devices: old.devices,
+                        groups: vec![],
+                    }
+                }
                 1 => {
                     let old = serde_json::from_slice::<Legacy>(bytes)?;
                     debug_assert_eq!(old.version, 1);
@@ -227,8 +269,9 @@ impl Store {
             return Err(io::Error::other("Plik zmienił się poza aplikacją."));
         }
         if self.migrate {
-            let backup = self.path.with_extension("v1.bak");
             let old = self.original.as_deref().unwrap();
+            let version = serde_json::from_slice::<Header>(old)?.version;
+            let backup = self.path.with_extension(format!("v{version}.bak"));
             match read(&backup)? {
                 Some(b) if b != old => {
                     return Err(io::Error::other("Istnieje inna kopia konfiguracji."));
@@ -346,7 +389,7 @@ mod tests {
         let path = dir.path().join("config.json");
         for bad in [
             r#"{"version":2,"config":"#,
-            r#"{"version":3,"future":true}"#,
+            r#"{"version":4,"future":true}"#,
             r#"{"version":2,"config":{"settings":{"theme":"other"},"devices":[]}}"#,
         ] {
             fs::write(&path, bad).unwrap();

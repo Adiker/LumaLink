@@ -231,6 +231,7 @@ fn slint_callbacks_drive_the_simulated_controller() {
         .select()
         .unwrap();
     panel::tests::check_callbacks();
+    check_group_window();
     let ui = MainWindow::new().unwrap();
     let trace = Trace::new();
     let step = Rc::new(Cell::new(0));
@@ -338,4 +339,240 @@ fn slint_callbacks_drive_the_simulated_controller() {
     );
     assert_eq!(step.get(), 9, "{}", ui.get_status());
     verify(&trace);
+}
+
+struct Fleet(Trace);
+impl Backend for Fleet {
+    type Device = MockLink;
+    async fn search(&mut self, _: impl Future<Output = ()>) -> Result<Vec<Candidate>> {
+        use groups::tests::lamp;
+        Ok(vec![
+            lamp("A", "MELK-X"),
+            lamp("B", "MELK-X"),
+            lamp("C", "ELK-X"),
+            lamp("D", "MELK-X"),
+        ])
+    }
+    async fn prepare(&self, c: &Candidate) -> Result<(MockLink, impl Future<Output = ()>)> {
+        let id = c.binding.peripheral.as_str();
+        let gatt = Service {
+            uuid: SERVICE,
+            characteristics: vec![Characteristic {
+                uuid: WRITE_CHAR,
+                notify: false,
+                write: false,
+                write_without_response: true,
+            }],
+        };
+        let mut steps = vec![Step(Phase::Connect, Duration::ZERO, Ok(()))];
+        if id == "D" {
+            steps[0] = Step(
+                Phase::Connect,
+                Duration::from_secs(2),
+                Err(lumalink::model::OperationError::Disconnected),
+            );
+        } else {
+            steps.push(Step(Phase::Discover, Duration::ZERO, Ok(())));
+            steps.push(Step(
+                Phase::Write,
+                if id == "A" {
+                    Duration::from_millis(300)
+                } else {
+                    Duration::ZERO
+                },
+                Ok(()),
+            ));
+            if id != "C" {
+                steps.push(Step(Phase::Write, Duration::ZERO, Ok(())));
+            }
+            steps.push(Step(Phase::Disconnect, Duration::ZERO, Ok(())));
+        }
+        Ok((
+            MockLink::new(self.0.clone(), c.binding.clone(), vec![gatt], steps),
+            pending(),
+        ))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn overlapping_targets_run_in_parallel_without_cross_catalog_writes() {
+    use lumalink::model::{Catalog, EffectKind};
+    let trace = Trace::new();
+    let (tx, rx) = mpsc::channel(16);
+    let (out, mut views) = mpsc::unbounded_channel();
+    let task = tokio::spawn(run(Fleet(trace.clone()), rx, move |v| out.send(v).unwrap()));
+    tx.try_send(Request::Scan).unwrap();
+    let scan = wait(&mut views, State::Idle).await;
+    let mut scan = scan.devices.as_ref().clone();
+    scan.sort_by_key(|c| c.binding.peripheral.clone());
+    let mut targets = groups::roster(&config::Config::default(), &scan);
+    let ids: Vec<_> = targets.iter().map(|t| t.id).collect();
+    targets.push(targets[0].clone());
+    tx.try_send(Request::ConnectMany(targets)).unwrap();
+    loop {
+        let v = wait(&mut views, State::Ready).await;
+        assert_eq!(v.reports.len(), 4);
+        if v.reports.iter().filter(|r| r.state == State::Ready).count() == 3 {
+            break;
+        }
+    }
+    for family in [Catalog::Melk, Catalog::Lotus] {
+        tx.try_send(Request::Fanout(
+            ids.clone(),
+            groups::tests::effect(family, EffectKind::Effect),
+        ))
+        .unwrap();
+        assert!(
+            wait(&mut views, State::Ready)
+                .await
+                .message
+                .contains("nie jest wspólne")
+        );
+    }
+    let mut repeated = ids.clone();
+    repeated.push(ids[0]);
+    tx.try_send(Request::Fanout(repeated, Command::Power(true)))
+        .unwrap();
+    tx.try_send(Request::Fanout(
+        ids[..2].to_vec(),
+        Command::Brightness(Percent::FULL),
+    ))
+    .unwrap();
+    loop {
+        let v = wait(&mut views, State::Ready).await;
+        if v.reports[3].state == State::Idle {
+            assert!(
+                v.reports[..3]
+                    .iter()
+                    .all(|r| r.values.0[0] == Some(Command::Power(true)))
+            );
+            assert!(
+                v.reports[..2]
+                    .iter()
+                    .all(|r| r.values.0[1] == Some(Command::Brightness(Percent::FULL)))
+            );
+            assert!(v.reports[2].values.0[1].is_none());
+            break;
+        }
+    }
+    tx.try_send(Request::Stop).unwrap();
+    wait(&mut views, State::Idle).await;
+    drop(tx);
+    task.await.unwrap();
+    let records = trace.snapshot();
+    let mut times = vec![];
+    for (id, ops) in [
+        ("A", vec![4, 1]),
+        ("B", vec![4, 1]),
+        ("C", vec![4]),
+        ("D", vec![]),
+    ] {
+        let local: Vec<_> = records
+            .iter()
+            .filter(|r| r.binding.as_ref().is_some_and(|b| b.peripheral == id))
+            .collect();
+        assert_eq!(
+            local.iter().filter(|r| r.action == Action::Connect).count(),
+            1
+        );
+        let writes: Vec<_> = local
+            .iter()
+            .filter_map(|r| {
+                if let Action::Write(_, bytes, _) = &r.action {
+                    times.push(r.at);
+                    Some(bytes[2])
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(writes, ops);
+    }
+    assert!(times[1] >= Duration::from_millis(300));
+    assert!(times[3] < times[1] && times[4] < times[1]);
+}
+
+fn check_group_window() {
+    use groups::tests::lamp;
+    let ui = MainWindow::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let (library, writer) = library::start(&ui, Ok(path.clone())).unwrap();
+    let (tx, mut rx) = mpsc::channel(16);
+    bind(&ui, &tx, library.clone());
+    let scan = Arc::new(vec![
+        lamp("A", "MELK-X"),
+        lamp("B", "MELK-X"),
+        lamp("C", "ELK-X"),
+    ]);
+    library.lock().unwrap().scan(&ui, scan);
+    ui.set_multi(true);
+    ui.invoke_toggle_multi();
+    ui.invoke_pick_target(0, false, false);
+    ui.invoke_pick_target(1, true, false);
+    assert_eq!(ui.get_target_count(), 2);
+    assert_eq!(ui.get_family(), "MELK");
+    ui.set_group_name("Salon".into());
+    ui.invoke_group_action(GroupAction::Create);
+    ui.invoke_group_action(GroupAction::Clear);
+    ui.invoke_pick_target(1, true, false);
+    ui.invoke_group_action(GroupAction::Add);
+    assert_eq!(ui.get_target_count(), 2);
+    ui.invoke_pick_target(2, true, false);
+    assert_eq!(ui.get_target_count(), 3);
+    assert!(ui.get_family().is_empty() && !ui.get_can_scene());
+    ui.invoke_connect_device(0);
+    let Request::ConnectMany(targets) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(targets.len(), 3);
+    ui.set_ready(true);
+    ui.invoke_adjust(Adjustment::Effect, 0);
+    ui.invoke_adjust(Adjustment::Eq, 135);
+    assert!(rx.try_recv().is_err());
+    ui.invoke_power(true);
+    let Request::Fanout(ids, Command::Power(true)) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(ids, targets.iter().map(|t| t.id).collect::<Vec<_>>());
+    ui.invoke_group_action(GroupAction::Load);
+    assert_eq!(ui.get_family(), "MELK");
+    ui.invoke_brightness(18);
+    let Request::Fanout(ids, Command::Brightness(p)) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(ids.len(), 2);
+    assert_eq!(p.value(), 18);
+
+    // Rebinding A to D while A is still visible must release A's old ID.
+    ui.set_ready(false);
+    ui.set_idle(true);
+    ui.set_multi(false);
+    ui.invoke_toggle_multi();
+    library.lock().unwrap().scan(
+        &ui,
+        Arc::new(vec![
+            lamp("A", "MELK-X"),
+            lamp("B", "MELK-X"),
+            lamp("D", "MELK-X"),
+        ]),
+    );
+    ui.invoke_choose_saved(0);
+    ui.set_selection(2);
+    ui.set_chosen(true);
+    ui.set_confirming(true);
+    ui.invoke_remember(true);
+    ui.set_multi(true);
+    ui.invoke_toggle_multi();
+    ui.invoke_group_action(GroupAction::Load);
+    ui.invoke_pick_target(2, true, false);
+    let current = library.lock().unwrap().targets();
+    assert_eq!(current.len(), 3);
+    assert_eq!(current[0].id, targets[1].id); // B was selected before adding A+B.
+    assert_eq!(current[0].candidate, Some(lamp("D", "MELK-X")));
+    assert_eq!(current[2].candidate, Some(lamp("A", "MELK-X")));
+    writer.finish().unwrap();
+    let (_, loaded) = config::Store::open(path).unwrap();
+    assert_eq!(loaded.groups.len(), 1);
+    assert_eq!(loaded.groups[0].members().len(), 2);
 }

@@ -2,6 +2,7 @@
 
 mod config;
 mod control;
+mod groups;
 mod library;
 mod panel;
 use control::{Request, State, View};
@@ -100,11 +101,22 @@ fn run_window(
 fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
     let weak = ui.as_weak();
     let sender = tx.downgrade();
+    let shared = library.clone();
     let send = move |request: Request| {
         let (Some(tx), Some(ui)) = (sender.upgrade(), weak.upgrade()) else {
             return;
         };
         let transition = !matches!(request, Request::Send(_));
+        let request = match request {
+            Request::Send(command) if ui.get_multi() => {
+                let ids = shared.lock().unwrap().selected_ids();
+                if ids.is_empty() {
+                    return;
+                }
+                Request::Fanout(ids, command)
+            }
+            other => other,
+        };
         match tx.try_send(request) {
             Ok(()) if transition => {
                 ui.set_idle(false);
@@ -133,6 +145,13 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
     });
     let weak = ui.as_weak();
     ui.on_connect_device(move |i| {
+        if weak.unwrap().get_multi() {
+            let targets = library.lock().unwrap().targets();
+            if !targets.is_empty() {
+                f(Request::ConnectMany(targets));
+            }
+            return;
+        }
         let Ok(i) = usize::try_from(i) else { return };
         if let Some(id) = library.lock().unwrap().identity(i) {
             f(Request::Connect(i, id))
@@ -184,6 +203,7 @@ fn updates(weak: slint::Weak<MainWindow>, library: library::Shared) -> impl FnMu
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let view = slot.lock().unwrap().take().unwrap();
             library.lock().unwrap().scan(&ui, view.devices);
+            library.lock().unwrap().reports(&ui, view.reports);
             ui.set_idle(view.state == State::Idle);
             ui.set_scanning(view.state == State::Scanning);
             ui.set_ready(view.state == State::Ready);

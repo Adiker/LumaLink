@@ -14,8 +14,8 @@ use std::ops::RangeInclusive;
 )]
 pub struct DeviceId(#[serde(with = "uuid_text")] pub NonZeroU128);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct GroupId(pub NonZeroU128);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct GroupId(#[serde(with = "uuid_text")] pub NonZeroU128);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SceneId(pub NonZeroU128);
@@ -23,7 +23,10 @@ pub struct SceneId(pub NonZeroU128);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OperationId(pub u64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
 pub enum Output {
     Main,
     Channel(NonZeroU8),
@@ -37,7 +40,10 @@ pub enum Output {
 /// let group = GroupId(std::num::NonZeroU128::MIN);
 /// let endpoint = EndpointId { device: group, output: Output::Main };
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
 pub struct EndpointId {
     pub device: DeviceId,
     pub output: Output,
@@ -348,7 +354,8 @@ pub struct OutputState {
     pub reported: Option<StampedLook>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Group {
     pub id: GroupId,
     pub name: String,

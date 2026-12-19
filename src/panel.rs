@@ -80,6 +80,10 @@ pub fn profile(ui: &MainWindow, p: Option<&Profile>) {
         .and_then(|p| p.outputs.get(&Output::Main))
         .cloned()
         .unwrap_or_default();
+    capabilities(ui, caps);
+}
+
+pub fn capabilities(ui: &MainWindow, caps: lumalink::model::Capabilities) {
     ui.set_family(
         match caps.effects {
             Some(Catalog::Melk) => "MELK",

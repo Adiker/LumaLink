@@ -3,7 +3,7 @@
 use crate::{
     MainWindow,
     config::{self, Config, Store, Theme},
-    control,
+    control, groups,
 };
 use lumalink::{
     model::{Candidate, DeviceId},
@@ -21,6 +21,9 @@ pub type Shared = Arc<Mutex<Library>>;
 type Job = Option<(i32, Config)>;
 pub struct Library {
     data: Config,
+    rows: Vec<groups::Target>,
+    selection: groups::Selection,
+    reports: Vec<control::Report>,
     scan: Arc<Vec<Candidate>>,
     tx: mpsc::Sender<Job>,
 }
@@ -35,6 +38,181 @@ fn model(strings: impl Iterator<Item = String>) -> ModelRc<SharedString> {
 }
 
 impl Library {
+    fn rebuild(&mut self, ui: &MainWindow) {
+        let mut rows = groups::roster(&self.data, &self.scan);
+        // Keep transient IDs when another group is edited during this scan.
+        for row in &mut rows {
+            if !self.data.devices.iter().any(|d| d.id() == row.id)
+                && let Some(previous) = self.rows.iter().find(|r| r.candidate == row.candidate)
+                && !self.data.devices.iter().any(|d| d.id() == previous.id)
+            {
+                row.id = previous.id;
+            }
+        }
+        self.rows = rows;
+        self.selection
+            .ids
+            .retain(|id| self.rows.iter().any(|r| r.id == *id));
+        ui.set_groups(model(
+            self.data
+                .groups
+                .iter()
+                .map(|g| format!("{} · {}", g.name, g.members().len())),
+        ));
+        self.render_selection(ui);
+    }
+
+    pub fn targets(&self) -> Vec<groups::Target> {
+        self.selection
+            .ids
+            .iter()
+            .filter_map(|id| self.rows.iter().find(|r| r.id == *id).cloned())
+            .collect()
+    }
+
+    pub fn selected_ids(&self) -> Vec<DeviceId> {
+        self.selection.ids.clone()
+    }
+
+    fn render_selection(&self, ui: &MainWindow) {
+        let selected = self.targets();
+        ui.set_target_count(selected.len() as i32);
+        ui.set_target_summary(
+            selected
+                .iter()
+                .map(|t| t.label.as_str())
+                .collect::<Vec<_>>()
+                .join("  •  ")
+                .into(),
+        );
+        ui.set_can_join(
+            selected.iter().any(|t| t.candidate.is_some())
+                && selected.iter().all(|t| t.profile.is_some()),
+        );
+        if ui.get_multi() {
+            crate::panel::capabilities(ui, groups::common(&selected));
+        }
+        self.render_reports(ui);
+    }
+
+    pub fn reports(&mut self, ui: &MainWindow, reports: Vec<control::Report>) {
+        if self.reports.is_empty() && reports.is_empty() {
+            return;
+        }
+        self.reports = reports;
+        self.render_reports(ui);
+    }
+
+    fn render_reports(&self, ui: &MainWindow) {
+        let active = |id| self.reports.iter().position(|r| r.id == id);
+        let mut rows = Vec::new();
+        for row in &self.rows {
+            let i = active(row.id);
+            let detail = i
+                .map(|i| format!("{} · {}", i + 1, self.reports[i].message))
+                .unwrap_or_default();
+            rows.push(crate::DeviceRow {
+                label: row.label.clone().into(),
+                selected: self.selection.ids.contains(&row.id),
+                available: self.reports.is_empty() || i.is_some(),
+                detail: detail.into(),
+            });
+        }
+        ui.set_rows(ModelRc::from(rows.as_slice()));
+        let values: Vec<_> = self
+            .reports
+            .iter()
+            .filter(|r| self.selection.ids.contains(&r.id))
+            .map(|r| &r.values)
+            .collect();
+        ui.set_differences(groups::Values::differences(&values).into());
+        ui.set_group_status(
+            self.reports
+                .iter()
+                .enumerate()
+                .map(|(i, r)| format!("{} · {}", i + 1, r.message))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into(),
+        );
+    }
+
+    fn pick(&mut self, ui: &MainWindow, index: usize, toggle: bool, range: bool) {
+        if !self.reports.is_empty()
+            && !self
+                .reports
+                .iter()
+                .any(|r| self.rows.get(index).is_some_and(|t| t.id == r.id))
+        {
+            return;
+        }
+        self.selection.pick(&self.rows, index, toggle, range);
+        if !self.reports.is_empty() {
+            self.selection
+                .ids
+                .retain(|id| self.reports.iter().any(|r| r.id == *id));
+        }
+        self.render_selection(ui);
+    }
+
+    fn group_action(&mut self, ui: &MainWindow, action: crate::GroupAction) -> io::Result<()> {
+        use crate::GroupAction::*;
+        let i = ui.get_group_index() as usize;
+        let current = self.data.groups.get(i);
+        match action {
+            Clear => self.selection = Default::default(),
+            Load | Add => {
+                let Some(group) = current else { return Ok(()) };
+                if action == Load {
+                    self.selection = Default::default();
+                }
+                self.selection.add(group.members().iter().map(|e| e.device));
+                if !self.reports.is_empty() {
+                    self.selection
+                        .ids
+                        .retain(|id| self.reports.iter().any(|r| r.id == *id));
+                }
+                ui.set_group_name(group.name.clone().into());
+            }
+            Create | Update | Delete => {
+                if !ui.get_idle() || ui.get_read_only() {
+                    return Ok(());
+                }
+                if action == Delete {
+                    if current.is_none() {
+                        return Ok(());
+                    }
+                    self.data.groups.remove(i);
+                    ui.set_group_name("".into());
+                } else {
+                    let replace = if action == Update {
+                        Some(
+                            current
+                                .ok_or_else(|| io::Error::other("Wybierz grupę."))?
+                                .id,
+                        )
+                    } else {
+                        None
+                    };
+                    let targets = self.targets();
+                    groups::save(&mut self.data, &targets, &ui.get_group_name(), replace)?;
+                }
+                self.refresh(ui);
+                self.rebuild(ui);
+                ui.set_group_index(if action == Create {
+                    self.data.groups.len() as i32 - 1
+                } else if action == Update {
+                    i as i32
+                } else {
+                    0
+                });
+                self.save(ui);
+            }
+        }
+        self.render_selection(ui);
+        Ok(())
+    }
+
     pub fn identity(&self, index: usize) -> Option<DeviceId> {
         let c = self.scan.get(index)?;
         match self.data.known(c) {
@@ -54,8 +232,10 @@ impl Library {
         if Arc::ptr_eq(&scan, &self.scan) {
             return;
         }
+        self.rows.clear();
         self.scan = scan;
         self.refresh(ui);
+        self.rebuild(ui);
     }
 
     fn refresh(&self, ui: &MainWindow) {
@@ -191,16 +371,47 @@ pub fn start(
         })
         .map_err(|e| PlatformError::Other(e.to_string()))?;
     ui.set_theme_index(data.settings.theme as i32);
-    let library = Library {
+    let mut library = Library {
+        rows: vec![],
+        reports: vec![],
+        selection: Default::default(),
         data,
         scan: Arc::default(),
         tx: tx.clone(),
     };
     library.refresh(ui);
+    library.rebuild(ui);
     if migrate {
         library.save(ui);
     }
     let library = Arc::new(Mutex::new(library));
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_toggle_multi(move || {
+        let ui = weak.unwrap();
+        let lib = shared.lock().unwrap();
+        if ui.get_multi() {
+            lib.render_selection(&ui);
+        } else {
+            lib.select(&ui, ui.get_saved_index() as usize);
+        }
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_pick_target(move |i, toggle, range| {
+        shared
+            .lock()
+            .unwrap()
+            .pick(&weak.unwrap(), i as usize, toggle, range);
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_group_action(move |action| {
+        let ui = weak.unwrap();
+        if let Err(e) = shared.lock().unwrap().group_action(&ui, action) {
+            ui.set_notice(e.to_string().into());
+        }
+    });
     let shared = library.clone();
     let weak = ui.as_weak();
     ui.on_choose_saved(move |i| {
@@ -240,6 +451,7 @@ pub fn start(
         match lib.data.remember(&c, &ui.get_alias(), id) {
             Ok(()) => {
                 lib.refresh(&ui);
+                lib.rebuild(&ui);
                 lib.save(&ui);
             }
             Err(e) => ui.set_notice(e.to_string().into()),

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One selected controller, owned by the Tokio thread. No Slint handles here.
+//! Single and parallel controller sessions owned by the Tokio runtime.
+mod parallel;
+use crate::groups::{Target, Values};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use lumalink::{
     app::{scan, session::Session},
@@ -22,6 +24,8 @@ use tokio::{
 
 pub enum Request {
     Scan,
+    ConnectMany(Vec<Target>),
+    Fanout(Vec<DeviceId>, Command),
     Connect(usize, DeviceId),
     Stop,
     Send(Command),
@@ -37,8 +41,17 @@ pub enum State {
 }
 
 #[derive(Clone)]
+pub struct Report {
+    pub id: DeviceId,
+    pub state: State,
+    pub message: String,
+    pub values: Values,
+}
+
+#[derive(Clone)]
 pub struct View {
     pub state: State,
+    pub reports: Vec<Report>,
     pub message: String,
     pub devices: Arc<Vec<Candidate>>,
 }
@@ -123,6 +136,7 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
             Request::Scan => {
                 candidates = Arc::new(Vec::new());
                 show(View {
+                    reports: vec![],
                     state: State::Scanning,
                     message: "Szukam urządzeń Bluetooth…".into(),
                     devices: candidates.clone(),
@@ -154,10 +168,14 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
                     }
                 }
             }
+            Request::ConnectMany(targets) => {
+                parallel::run(&backend, targets, &mut rx, &mut show, candidates.clone()).await
+            }
             Request::Connect(i, id) => {
                 let Some(c) = candidates.get(i) else { continue };
                 let mut update = |state, message| {
                     show(View {
+                        reports: vec![],
                         state,
                         message,
                         devices: candidates.clone(),
@@ -172,6 +190,7 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
             _ => continue,
         };
         show(View {
+            reports: vec![],
             state: State::Idle,
             message,
             devices: candidates.clone(),
