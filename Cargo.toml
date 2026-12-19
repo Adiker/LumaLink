@@ -20,7 +20,8 @@ slint = { version = "=1.19.1", default-features = false, features = [
     "std", "compat-1-18", "backend-winit", "accessibility",
 ] }
 tokio = { version = "=1.54.2", features = ["rt", "time", "sync", "macros"] }
-uuid = "1"
+uuid = { version = "1", features = ["v4"] }
+tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tokio = { version = "=1.54.2", features = ["net"] }

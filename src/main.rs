@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod config;
 mod control;
+mod library;
 use control::{Request, State, View};
 use lumalink::model::{Command, Mode, Percent, Rgb};
 use serde_json as _;
-use slint::{ComponentHandle, Model};
+use slint::ComponentHandle;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
@@ -63,15 +65,17 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         return slint::run_event_loop();
     }
-    run_window(&ui, control::Bluetooth::default())
+    run_window(&ui, control::Bluetooth::default(), config::path())
 }
 
 fn run_window(
     ui: &MainWindow,
     backend: impl control::Backend + Send + 'static,
+    path: std::io::Result<std::path::PathBuf>,
 ) -> Result<(), slint::PlatformError> {
     let (tx, rx) = mpsc::channel(16);
-    bind(ui, &tx);
+    let (library, writer) = library::start(ui, path)?;
+    bind(ui, &tx, library.clone());
     let handle = ui.as_weak();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -80,7 +84,7 @@ fn run_window(
     let worker = std::thread::Builder::new()
         .name("lumalink-ble".into())
         .spawn(move || {
-            runtime.block_on(control::run(backend, rx, updates(handle)));
+            runtime.block_on(control::run(backend, rx, updates(handle, library)));
         })
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
     let result = slint::run_event_loop();
@@ -88,10 +92,11 @@ fn run_window(
     worker
         .join()
         .map_err(|_| slint::PlatformError::Other("Błąd wątku Bluetooth".into()))?;
+    writer.finish()?;
     result
 }
 
-fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>) {
+fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
     let weak = ui.as_weak();
     let sender = tx.downgrade();
     let send = move |request: Request| {
@@ -116,9 +121,14 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>) {
     let f = send.clone();
     ui.on_search(move || f(Request::Scan));
     let f = send.clone();
+    let weak = ui.as_weak();
     ui.on_connect_device(move |i| {
-        if let Ok(i) = usize::try_from(i) {
-            f(Request::Connect(i))
+        let Ok(i) = usize::try_from(i) else { return };
+        if let Some(id) = library.lock().unwrap().identity(i) {
+            f(Request::Connect(i, id))
+        } else {
+            weak.unwrap()
+                .set_status("Profil nie pasuje do powiązania.".into());
         }
     });
     let f = send.clone();
@@ -139,30 +149,17 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>) {
 }
 
 // At most one pending event-loop callback, carrying the latest complete view.
-fn updates(weak: slint::Weak<MainWindow>) -> impl FnMut(View) {
+fn updates(weak: slint::Weak<MainWindow>, library: library::Shared) -> impl FnMut(View) {
     let pending = Arc::new(Mutex::new(None));
     move |view| {
         if pending.lock().unwrap().replace(view).is_some() {
             return;
         }
         let slot = pending.clone();
+        let library = library.clone();
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let view = slot.lock().unwrap().take().unwrap();
-            let current = ui.get_devices();
-            if current
-                .iter()
-                .map(|s| s.to_string())
-                .ne(view.devices.iter().cloned())
-            {
-                ui.set_devices(slint::ModelRc::from(
-                    view.devices
-                        .iter()
-                        .map(|s| slint::SharedString::from(s.as_str()))
-                        .collect::<Vec<_>>()
-                        .as_slice(),
-                ));
-                ui.set_selection(0);
-            }
+            library.lock().unwrap().scan(&ui, view.devices);
             ui.set_idle(view.state == State::Idle);
             ui.set_scanning(view.state == State::Scanning);
             ui.set_ready(view.state == State::Ready);

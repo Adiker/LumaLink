@@ -12,6 +12,7 @@ use lumalink::{
     transport::api::Result,
 };
 use mock::{Action, MockLink, MockScanner, Step, Trace};
+use slint::Model;
 use std::{future::pending, time::Duration};
 
 struct Lamp {
@@ -153,8 +154,9 @@ async fn scan_silent_connect_power_rgb_brightness_disconnect_reconnect() {
     tx.try_send(Request::Scan).unwrap();
     let list = wait(&mut views, State::Idle).await;
     assert_eq!(list.devices.len(), 1);
-    assert!(list.devices[0].starts_with("MELK-OA21 A1"));
-    tx.try_send(Request::Connect(0)).unwrap();
+    assert!(control::label(&list.devices[0]).starts_with("MELK-OA21 A1"));
+    tx.try_send(Request::Connect(0, config::fresh_id()))
+        .unwrap();
     wait(&mut views, State::Ready).await;
     for command in [
         Command::Power(true),
@@ -176,7 +178,8 @@ async fn scan_silent_connect_power_rgb_brightness_disconnect_reconnect() {
     }
     tx.try_send(Request::Stop).unwrap();
     wait(&mut views, State::Idle).await;
-    tx.try_send(Request::Connect(0)).unwrap();
+    tx.try_send(Request::Connect(0, config::fresh_id()))
+        .unwrap();
     wait(&mut views, State::Ready).await;
     drop(tx);
     task.await.unwrap();
@@ -200,7 +203,8 @@ async fn bad_gatt_and_radio_loss_return_to_idle_without_writing() {
         ));
         tx.try_send(Request::Scan).unwrap();
         wait(&mut views, State::Idle).await;
-        tx.try_send(Request::Connect(0)).unwrap();
+        tx.try_send(Request::Connect(0, config::fresh_id()))
+            .unwrap();
         let end = wait(&mut views, State::Idle).await;
         assert!(
             end.message
@@ -239,7 +243,11 @@ fn slint_callbacks_drive_the_simulated_controller() {
             let ui = weak.unwrap();
             let sent = ui.get_status().starts_with("Wysłano");
             match state.get() {
-                0 => ui.invoke_search(),
+                0 => {
+                    assert_eq!(ui.get_theme_index(), 1);
+                    assert_eq!(ui.get_alias(), "Półka");
+                    ui.invoke_search();
+                }
                 1 | 7
                     if ui.get_idle()
                         && ui.get_devices().row_count() == 1
@@ -247,8 +255,20 @@ fn slint_callbacks_drive_the_simulated_controller() {
                             .get_devices()
                             .row_data(0)
                             .unwrap()
-                            .starts_with("MELK-OA21 A1") =>
+                            .contains("MELK-OA21 A1") =>
                 {
+                    if state.get() == 1 {
+                        assert!(!ui.get_matched());
+                        assert!(!ui.get_chosen());
+                        ui.set_selection(0);
+                        ui.set_chosen(true);
+                        ui.invoke_remember(true);
+                        assert!(ui.get_confirming());
+                        assert_eq!(ui.get_revision(), 0);
+                        ui.invoke_remember(true);
+                        assert!(ui.get_matched());
+                        assert!(ui.get_devices().row_data(0).unwrap().starts_with("Półka"));
+                    }
                     ui.invoke_connect_device(ui.get_selection())
                 }
                 2 if ui.get_ready() => ui.invoke_power(true),
@@ -256,7 +276,10 @@ fn slint_callbacks_drive_the_simulated_controller() {
                 4 if ui.get_status().contains("RGB") => ui.invoke_brightness(25),
                 5 if ui.get_status().contains("25%") => ui.invoke_power(false),
                 6 if ui.get_status().contains("wyłączenia") => ui.invoke_stop(),
-                8 if ui.get_ready() => slint::quit_event_loop().unwrap(),
+                8 if ui.get_ready() => {
+                    ui.invoke_change_theme(2);
+                    slint::quit_event_loop().unwrap();
+                }
                 _ => return,
             }
             state.set(state.get() + 1);
@@ -266,6 +289,18 @@ fn slint_callbacks_drive_the_simulated_controller() {
         let _ = slint::quit_event_loop();
     });
     ui.show().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let (mut store, mut data) = config::Store::open(path.clone()).unwrap();
+    let id = config::fresh_id();
+    let mut record = lumalink::model::DeviceRecord::new(id, "Półka".into());
+    record.binding = Some(Binding {
+        adapter: "radio".into(),
+        peripheral: "old".into(),
+    });
+    data.devices.push(record);
+    data.settings.theme = config::Theme::Light;
+    store.save(&data).unwrap();
     run_window(
         &ui,
         Lamp {
@@ -273,8 +308,16 @@ fn slint_callbacks_drive_the_simulated_controller() {
             valid: true,
             lose: false,
         },
+        Ok(path.clone()),
     )
     .unwrap();
+    let (_, loaded) = config::Store::open(path).unwrap();
+    assert_eq!(loaded.settings.theme, config::Theme::Dark);
+    assert_eq!(loaded.devices[0].id(), id);
+    assert_eq!(
+        loaded.devices[0].binding.as_ref().unwrap().peripheral,
+        "device-1"
+    );
     assert_eq!(step.get(), 9, "{}", ui.get_status());
     verify(&trace);
 }

@@ -86,7 +86,7 @@ error-code	3.4.0	-	R	R	BSL-1.0
 euclid	0.22.14	R	R	R	MIT OR Apache-2.0
 event-listener-strategy	0.5.4	R	-	-	Apache-2.0 OR MIT
 event-listener	5.4.2	R	-	-	Apache-2.0 OR MIT
-fastrand	2.5.0	R	-	-	Apache-2.0 OR MIT
+fastrand	2.5.0	R	R	R	Apache-2.0 OR MIT
 fdeflate	0.3.7	R	R	R	MIT OR Apache-2.0
 field-offset	0.3.7	R	R	R	MIT OR Apache-2.0
 find-msvc-tools	0.1.18	B	-	-	MIT OR Apache-2.0
@@ -109,7 +109,7 @@ futures-task	0.3.34	R	R	R	MIT OR Apache-2.0
 futures-util	0.3.34	R	R	R	MIT OR Apache-2.0
 futures	0.3.34	R	R	R	MIT OR Apache-2.0
 gethostname	1.1.0	R	-	-	Apache-2.0
-getrandom	0.4.4	R	-	-	MIT OR Apache-2.0
+getrandom	0.4.4	R	R	R	MIT OR Apache-2.0
 gif	0.14.2	R	R	R	MIT OR Apache-2.0
 harfrust	0.12.0	R	R	R	MIT
 hashbrown	0.14.5	R	R	R	MIT OR Apache-2.0
@@ -274,6 +274,7 @@ syn	3.0.10	R	B	B	MIT OR Apache-2.0
 synstructure	0.14.0	B	B	B	MIT
 sys-locale	0.3.2	R	R	R	MIT OR Apache-2.0
 taffy	0.15.1	R	R	R	MIT
+tempfile	3.27.0	R	R	R	MIT OR Apache-2.0
 text-size	1.1.1	B	B	B	MIT OR Apache-2.0
 thiserror-impl	1.0.69	B	-	-	MIT OR Apache-2.0
 thiserror-impl	2.0.21	B	B	B	MIT OR Apache-2.0

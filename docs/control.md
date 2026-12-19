@@ -8,7 +8,7 @@ Bluetooth przy starcie. Aplikacja nie używa przeglądarki.
 
 1. Włącz kontroler i rozłącz inne aplikacje sterujące. Wybierz **Szukaj**.
    Możesz anulować 10-sekundowy skan. Po jego zakończeniu lista zawiera
-   rozpoznane nazwy fff0 z końcówką identyfikatora. Dopisek „pamięć systemu”
+   rozpoznane nazwy fff0 z identyfikatorem. Dopisek „pamięć systemu”
    oznacza brak bieżącej obserwacji. Taki wpis nie potwierdza zasięgu.
 2. Wybierz własny kontroler i naciśnij **Połącz**. Dopiero po odkryciu
    zapisywalnego FFF3 w FFF0 pojawia się gotowość do sterowania. Samo
@@ -18,7 +18,7 @@ Bluetooth przy starcie. Aplikacja nie używa przeglądarki.
    przekazuje trzy kanały jedną ramką. Suwak jasności (0–100%) ma osobny
    przycisk **Wyślij jasność**. Jasność nie skaluje kanałów RGB.
 4. **Rozłącz** kończy sesję. **Połącz** tworzy nową sesję bez odtwarzania
-   poleceń. Przy zmianie identyfikatora ponów skan. Wybór i wartości
+   poleceń. Przy zmianie identyfikatora ponów skan. Wartości
    suwaków istnieją wyłącznie w bieżącym oknie.
 
 Komunikat „Wysłano” oznacza pomyślne zakończenie zapisu przez transport.
@@ -39,7 +39,7 @@ Strumień zdarzeń utraty połączenia jest zakładany przed łączeniem
 i ograniczony do czasu życia danej sesji. Utrata połączenia lub wyłączenie
 radia przywraca możliwość ręcznego połączenia po zakończeniu sprzątania.
 Zamknięcie okna zamyka kanał, anuluje skan lub kończy sesję i czeka na
-wątek Tokio. Nie ma automatycznego ponawiania ani zapisu konfiguracji.
+wątek Tokio. Od Etapu 11 czeka także na [zapis konfiguracji](configuration.md).
 
 ## Próby
 

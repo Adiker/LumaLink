@@ -9,8 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU8, NonZeroU128};
 use std::ops::RangeInclusive;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DeviceId(pub NonZeroU128);
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct DeviceId(#[serde(with = "uuid_text")] pub NonZeroU128);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GroupId(pub NonZeroU128);
@@ -42,13 +44,15 @@ pub struct EndpointId {
 }
 
 /// An opaque, replaceable locator, never a permanent application ID.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Binding {
     pub adapter: String,
     pub peripheral: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeviceRecord {
     id: DeviceId,
     pub alias: String,
@@ -147,12 +151,14 @@ impl WhiteMix {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Driver {
     Fff0,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProfileKey {
     pub driver: Driver,
     pub variant: String,
@@ -475,4 +481,21 @@ pub enum Event {
     TargetFinished(OperationResult),
     OperationFinished(OperationId),
     ConfigError(String),
+}
+
+mod uuid_text {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use std::num::NonZeroU128;
+    use uuid::Uuid;
+    pub fn serialize<S: Serializer>(value: &NonZeroU128, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&Uuid::from_u128(value.get()))
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<NonZeroU128, D::Error> {
+        let id = String::deserialize(deserializer)?
+            .parse::<Uuid>()
+            .map_err(D::Error::custom)?;
+        NonZeroU128::new(id.as_u128()).ok_or_else(|| D::Error::custom("nil device id"))
+    }
 }

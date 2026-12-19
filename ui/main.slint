@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { Button, ComboBox, Palette, Slider } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, Palette, Slider } from "std-widgets.slint";
 
 component Metric inherits VerticalLayout {
     in property <string> label;
@@ -46,6 +46,27 @@ export component MainWindow inherits Window {
     in property <string> status: "Włącz kontroler i wybierz „Szukaj”, aby znaleźć urządzenia w pobliżu.";
     in property <[string]> devices;
     in-out property <int> selection: 0;
+    in-out property <int> theme-index;
+    in-out property <int> saved-index;
+    in-out property <string> alias;
+    in property <[string]> saved;
+    in property <bool> read-only;
+    in property <bool> matched;
+    in-out property <bool> chosen;
+    in property <bool> save-error;
+    in property <string> notice;
+    in property <int> revision;
+    in-out property <bool> confirming;
+    private property <bool> manage;
+    callback remember(bool);
+    callback choose-saved(int);
+    callback change-theme(int);
+    callback retry-save();
+    function apply-theme() {
+        Palette.color-scheme = root.theme-index == 1 ? ColorScheme.light :
+            root.theme-index == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+    changed theme-index => { root.apply-theme(); }
     callback search();
     callback connect-device(int);
     callback stop();
@@ -68,16 +89,18 @@ export component MainWindow inherits Window {
             }
             Text { text: "LumaLink"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
             Rectangle { horizontal-stretch: 1; }
+            if !root.probe: Button {
+                text: root.manage ? "Sterowanie" : "Zapisane";
+                enabled: root.idle;
+                clicked => { root.manage = !root.manage; root.confirming = false; }
+            }
             Text { text: "Motyw"; color: Palette.foreground; }
             theme := ComboBox {
                 width: 176px;
                 accessible-label: "Motyw";
                 model: ["Systemowy", "Jasny", "Ciemny"];
-                current-index: 0;
-                selected(value) => {
-                    Palette.color-scheme = self.current-index == 1 ? ColorScheme.light :
-                        self.current-index == 2 ? ColorScheme.dark : ColorScheme.unknown;
-                }
+                current-index <=> root.theme-index;
+                selected(value) => { root.change-theme(self.current-index); }
             }
         }
         Rectangle { vertical-stretch: 1; }
@@ -124,6 +147,7 @@ export component MainWindow inherits Window {
                         enabled: root.idle && root.devices.length > 0;
                         model: root.devices;
                         current-index <=> root.selection;
+                        selected(value) => { root.confirming = false; root.chosen = true; }
                     }
                     Button {
                         enabled: root.idle || root.scanning;
@@ -132,10 +156,10 @@ export component MainWindow inherits Window {
                         clicked => { if root.scanning { root.stop(); } else { root.search(); } }
                     }
                     Button {
-                        enabled: !root.scanning && !root.closing && root.devices.length > 0;
+                        enabled: !root.scanning && !root.closing && root.devices.length > 0 && root.chosen;
                         primary: root.idle && root.devices.length > 0;
                         text: root.idle || root.scanning ? "Połącz" : root.ready ? "Rozłącz" : "Anuluj";
-                        clicked => { if root.idle { root.connect-device(root.selection); } else { root.stop(); } }
+                        clicked => { if root.idle { root.manage = false; root.confirming = false; root.connect-device(root.selection); } else { root.stop(); } }
                     }
                 }
                 HorizontalLayout {
@@ -144,7 +168,44 @@ export component MainWindow inherits Window {
                         background: root.ready ? #10b981 : root.idle ? #93969f : #eba531; }
                     Text { text: root.status; color: Palette.foreground; wrap: word-wrap; horizontal-stretch: 1; }
                 }
-                HorizontalLayout {
+                if root.manage: VerticalLayout {
+                    spacing: 10px;
+                    Text { text: "Zapisane urządzenia"; font-size: 19px; font-weight: 700; color: Palette.foreground; }
+                    ComboBox {
+                        accessible-label: "Zapisane urządzenie";
+                        enabled: root.saved.length > 0 && root.idle;
+                        model: root.saved;
+                        current-index <=> root.saved-index;
+                        selected(value) => { root.confirming = false; root.choose-saved(self.current-index); }
+                    }
+                    Text {
+                        text: root.confirming ? "Zastąpić powiązanie zapisanego urządzenia wybranym wynikiem skanowania?" :
+                            root.saved.length == 0 ? "Wyszukaj urządzenie, wybierz je u góry i nadaj mu nazwę." :
+                            root.matched ? "Znaleziono zapisane urządzenie. Możesz zmienić nazwę lub wybrać inne powiązanie." :
+                            "Brak dopasowania. Wyszukaj urządzenie i wybierz je z listy u góry.";
+                        color: Palette.foreground; wrap: word-wrap;
+                    }
+                    LineEdit {
+                        accessible-label: "Nazwa urządzenia";
+                        placeholder-text: "Nazwa urządzenia (1–64 znaki)";
+                        text <=> root.alias;
+                        enabled: !root.read-only && !root.confirming;
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Button {
+                            text: root.confirming ? "Anuluj" : "Zapamiętaj jako nowe";
+                            enabled: root.idle && !root.read-only && root.chosen && root.devices.length > 0;
+                            clicked => { if root.confirming { root.confirming = false; } else { root.remember(false); } }
+                        }
+                        Button {
+                            text: root.confirming ? "Potwierdź powiązanie" : "Powiąż ponownie / zapisz nazwę";
+                            enabled: root.idle && !root.read-only && root.saved.length > 0 && root.chosen && root.devices.length > 0;
+                            clicked => { root.remember(true); }
+                        }
+                    }
+                }
+                if !root.manage: HorizontalLayout {
                     spacing: 24px;
                     VerticalLayout {
                         width: min(264px, root.width * 0.31);
@@ -193,7 +254,7 @@ export component MainWindow inherits Window {
                         light := Channel { label: "☀"; tint: #edb230; level: 50; limit: 100; active: root.ready; }
                     }
                 }
-                Text {
+                if !root.manage: Text {
                     text: "Suwaki pokazują wybrane wartości. Urządzenie nie potwierdza stanu światła.";
                     color: Palette.foreground; opacity: 0.74; wrap: word-wrap;
                 }
@@ -203,6 +264,8 @@ export component MainWindow inherits Window {
         HorizontalLayout {
             Text { text: root.probe ? "Slint   /   Fluent" : "fff0  ·  eksperymentalny     /     " + root.renderer; color: Palette.foreground; opacity: 0.72; }
             Rectangle { horizontal-stretch: 1; }
+            if !root.probe: Text { text: root.notice; color: Palette.foreground; overflow: elide; }
+            if root.save-error: Button { text: "Ponów zapis"; clicked => { root.retry-save(); } }
             Button { text: "Zamknij"; clicked => { root.close-requested(); } }
         }
     }

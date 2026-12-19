@@ -84,3 +84,13 @@ oraz generowanych powiązaniach OpenGL.
 - Porównać artefakty ze źródłami, dołączyć wymagane noty i zapewnić
   dostęp do odpowiadających źródeł oraz instrukcji budowy. Kontrola
   deklaracji Cargo nie rozstrzyga warunków dystrybucji plików.
+
+## Zmiana w Etapie 11
+
+Względem historycznych liczb Etapu 01 tabela bazowa zawiera teraz
+także `tempfile` 3.27.0 do bezpiecznej podmiany plików. Włączenie
+`uuid/v4` i użycie `tempfile` wprowadza do grafu Windows także
+`getrandom` 0.4.4 i `fastrand` 2.5.0, obecne wcześniej na Linuksie.
+Wszystkie trzy pakiety oferują MIT lub Apache-2.0. Wybieramy MIT.
+W obu wariantach renderera przybywa jeden pakiet R na Linuksie
+i trzy pakiety R dla Windows. Plik Cargo.lock zawierał już te wersje.

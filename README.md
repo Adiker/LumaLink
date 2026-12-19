@@ -12,6 +12,7 @@ Etap 07 dodaje [testowy symulator transportu BLE](docs/transport.md).
 Etap 08 łączy [sesje i kolejki poleceń](docs/sessions.md) z symulatorem.
 Etap 09 dodaje [adapter BlueZ i WinRT oraz diagnostykę BLE](docs/ble.md).
 Etap 10 łączy [panel Slint z sesją Tokio](docs/control.md).
+Etap 11 dodaje [ustawienia, zapis urządzeń i ponowne powiązanie](docs/configuration.md).
 
 ```sh
 cargo run --release --locked

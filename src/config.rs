@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use lumalink::{
+    model::{Candidate, DeviceId, DeviceRecord},
+    protocol::fff0,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashSet,
+    env, fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+const VERSION: u64 = 2;
+
+#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub theme: Theme,
+    pub selected: Option<DeviceId>,
+}
+
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub settings: Settings,
+    pub devices: Vec<DeviceRecord>,
+}
+
+#[derive(Deserialize)]
+struct Header {
+    version: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Legacy {
+    version: u64,
+    devices: Vec<DeviceRecord>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    version: u64,
+    config: Config,
+}
+
+pub fn fresh_id() -> DeviceId {
+    DeviceId(uuid::Uuid::new_v4().as_u128().try_into().unwrap())
+}
+
+fn valid_text(value: &str) -> bool {
+    !value.trim().is_empty() && !value.chars().any(char::is_control)
+}
+
+impl Config {
+    fn validate(&self) -> io::Result<()> {
+        let mut ids = HashSet::new();
+        let mut bindings = HashSet::new();
+        for d in &self.devices {
+            if !ids.insert(d.id())
+                || !valid_text(&d.alias)
+                || d.alias.chars().count() > 64
+                || d.binding.as_ref().is_some_and(|b| {
+                    !valid_text(&b.adapter) || !valid_text(&b.peripheral) || !bindings.insert(b)
+                })
+                || d.last_ble_name.as_deref().is_some_and(|n| !valid_text(n))
+                || d.profile_hint.as_ref().is_some_and(|key| {
+                    d.last_ble_name
+                        .as_deref()
+                        .and_then(fff0::profile)
+                        .is_none_or(|p| p.key != *key)
+                })
+            {
+                return Err(io::Error::other(
+                    "Nieprawidłowy lub powtórzony wpis urządzenia.",
+                ));
+            }
+        }
+        if self.settings.selected.is_some_and(|id| !ids.contains(&id)) {
+            return Err(io::Error::other("Brak wybranego urządzenia."));
+        }
+        Ok(())
+    }
+
+    pub fn known(&self, c: &Candidate) -> Option<&DeviceRecord> {
+        self.devices
+            .iter()
+            .find(|d| d.binding.as_ref() == Some(&c.binding))
+    }
+
+    pub fn remember(
+        &mut self,
+        c: &Candidate,
+        alias: &str,
+        replace: Option<DeviceId>,
+    ) -> io::Result<()> {
+        let found = fff0::identify(c).map_err(|_| io::Error::other("Nieznany profil."))?;
+        let mut next = self.clone();
+        let id = replace.unwrap_or_else(fresh_id);
+        let mut record = DeviceRecord::new(id, alias.trim().into());
+        record.binding = Some(c.binding.clone());
+        record.last_ble_name = Some(found.name.into());
+        record.profile_hint = Some(found.profile.key);
+        if replace.is_some() {
+            let old = next
+                .devices
+                .iter_mut()
+                .find(|d| d.id() == id)
+                .ok_or_else(|| io::Error::other("Brak urządzenia."))?;
+            if old.profile_hint.is_some() && old.profile_hint != record.profile_hint {
+                return Err(io::Error::other(
+                    "Profil nie pasuje do zapisanego urządzenia.",
+                ));
+            }
+            *old = record;
+        } else {
+            next.devices.push(record);
+        }
+        next.settings.selected = Some(id);
+        next.validate()?;
+        *self = next;
+        Ok(())
+    }
+}
+
+pub fn path() -> io::Result<PathBuf> {
+    let absolute = |name| {
+        env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    #[cfg(windows)]
+    let dir = absolute("LOCALAPPDATA").map(|p| p.join("LumaLink"));
+    #[cfg(not(windows))]
+    let dir = absolute("XDG_CONFIG_HOME")
+        .or_else(|| absolute("HOME").map(|p| p.join(".config")))
+        .map(|p| p.join("lumalink"));
+    dir.map(|p| p.join("config.json"))
+        .ok_or_else(|| io::Error::other("Brak katalogu konfiguracji."))
+}
+
+fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// One writer owns the last bytes read or successfully committed.
+pub struct Store {
+    path: PathBuf,
+    original: Option<Vec<u8>>,
+    pub migrate: bool,
+}
+
+impl Store {
+    pub fn open(path: PathBuf) -> io::Result<(Self, Config)> {
+        let original = read(&path)?;
+        let mut migrate = false;
+        let config = match &original {
+            None => Config::default(),
+            Some(bytes) => match serde_json::from_slice::<Header>(bytes)?.version {
+                VERSION => serde_json::from_slice::<Document>(bytes)?.config,
+                1 => {
+                    let old = serde_json::from_slice::<Legacy>(bytes)?;
+                    debug_assert_eq!(old.version, 1);
+                    migrate = true;
+                    Config {
+                        devices: old.devices,
+                        ..Config::default()
+                    }
+                }
+                _ => return Err(io::Error::other("Nieobsługiwana wersja konfiguracji.")),
+            },
+        };
+        config.validate()?;
+        Ok((
+            Self {
+                path,
+                original,
+                migrate,
+            },
+            config,
+        ))
+    }
+
+    pub fn save(&mut self, config: &Config) -> io::Result<()> {
+        self.commit(
+            config,
+            |f, bytes| f.write_all(bytes),
+            |tmp, path| tmp.persist(path).map(|_| ()).map_err(|e| e.error),
+        )
+    }
+
+    fn commit(
+        &mut self,
+        config: &Config,
+        write: impl FnOnce(&mut fs::File, &[u8]) -> io::Result<()>,
+        replace: impl FnOnce(NamedTempFile, &Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        config.validate()?;
+        let bytes = serde_json::to_vec_pretty(&Document {
+            version: VERSION,
+            config: config.clone(),
+        })?;
+        let dir = self.path.parent().unwrap();
+        fs::create_dir_all(dir)?;
+        let mut tmp = NamedTempFile::new_in(dir)?;
+        write(tmp.as_file_mut(), &bytes)?;
+        tmp.flush()?;
+        tmp.as_file().sync_all()?;
+        if read(&self.path)? != self.original {
+            return Err(io::Error::other("Plik zmienił się poza aplikacją."));
+        }
+        if self.migrate {
+            let backup = self.path.with_extension("v1.bak");
+            let old = self.original.as_deref().unwrap();
+            match read(&backup)? {
+                Some(b) if b != old => {
+                    return Err(io::Error::other("Istnieje inna kopia konfiguracji."));
+                }
+                Some(_) => (),
+                None => {
+                    let mut copy = NamedTempFile::new_in(dir)?;
+                    copy.write_all(old)?;
+                    copy.as_file().sync_all()?;
+                    copy.persist_noclobber(backup).map_err(|e| e.error)?;
+                }
+            }
+        }
+        replace(tmp, &self.path)?;
+        self.original = Some(bytes);
+        self.migrate = false;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumalink::model::{Binding, Observation};
+
+    fn lamp(id: &str) -> Candidate {
+        Candidate {
+            binding: Binding {
+                adapter: "radio".into(),
+                peripheral: id.into(),
+            },
+            local_name: Some("MELK-OA21 A1".into()),
+            system_name: None,
+            source: Observation::Advertisement,
+            services: Default::default(),
+            service_data: Default::default(),
+            manufacturer_data: Default::default(),
+        }
+    }
+
+    fn sample() -> Config {
+        let mut data = Config::default();
+        data.remember(&lamp("first"), "Półka", None).unwrap();
+        data.remember(&lamp("second"), "Biurko", None).unwrap();
+        data.settings.theme = Theme::Dark;
+        data
+    }
+
+    #[test]
+    fn restart_and_explicit_rebinding_preserve_identity_despite_identical_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested/config.json");
+        let (mut store, empty) = Store::open(path.clone()).unwrap();
+        assert_eq!(empty, Config::default());
+        let data = sample();
+        store.save(&data).unwrap();
+        let (mut store, mut loaded) = Store::open(path.clone()).unwrap();
+        assert_eq!(loaded, data);
+        let id = data.devices[0].id();
+        assert_ne!(id, data.devices[1].id());
+        let new = lamp("third");
+        assert!(loaded.known(&new).is_none());
+        assert!(loaded.remember(&lamp("second"), "Other", Some(id)).is_err());
+        let mut wrong = new.clone();
+        wrong.local_name = Some("ELK-X".into());
+        assert!(loaded.remember(&wrong, "Other", Some(id)).is_err());
+        assert_eq!(loaded, data);
+        loaded.remember(&new, "Światło", Some(id)).unwrap();
+        store.save(&loaded).unwrap();
+        let (_, again) = Store::open(path).unwrap();
+        assert!(again.known(&lamp("first")).is_none());
+        assert_eq!(again.known(&new).unwrap().id(), id);
+        assert_eq!(again.settings.selected, Some(id));
+        assert_eq!(again.devices[1], data.devices[1]);
+        assert_eq!(again, loaded);
+    }
+
+    #[test]
+    fn migration_keeps_byte_exact_backup_even_on_replace_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let devices = sample().devices;
+        let old = serde_json::to_vec(&serde_json::json!({"version":1,"devices":devices})).unwrap();
+        fs::write(&path, &old).unwrap();
+        let (mut store, data) = Store::open(path.clone()).unwrap();
+        assert!(store.migrate);
+        assert_eq!(data.devices, devices);
+        assert_eq!(data.settings, Settings::default());
+        let backup = path.with_extension("v1.bak");
+        fs::write(&backup, b"other").unwrap();
+        assert!(store.save(&data).is_err());
+        assert_eq!(fs::read(&backup).unwrap(), b"other");
+        fs::remove_file(&backup).unwrap();
+        assert!(
+            store
+                .commit(
+                    &data,
+                    |f, b| f.write_all(b),
+                    |_, _| Err(io::ErrorKind::PermissionDenied.into())
+                )
+                .is_err()
+        );
+        assert_eq!(fs::read(&backup).unwrap(), old);
+        assert_eq!(fs::read(&path).unwrap(), old);
+        store.save(&data).unwrap();
+        let (store, again) = Store::open(path).unwrap();
+        assert!(!store.migrate);
+        assert_eq!(again, data);
+        assert_eq!(fs::read(backup).unwrap(), old);
+    }
+
+    #[test]
+    fn corrupt_future_and_invalid_documents_are_preserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        for bad in [
+            r#"{"version":2,"config":"#,
+            r#"{"version":3,"future":true}"#,
+            r#"{"version":2,"config":{"settings":{"theme":"other"},"devices":[]}}"#,
+        ] {
+            fs::write(&path, bad).unwrap();
+            assert!(Store::open(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bad.as_bytes());
+        }
+        let mut bad = sample();
+        bad.devices.push(bad.devices[0].clone());
+        assert!(bad.validate().is_err());
+        bad.devices.pop();
+        bad.devices[0].alias = "x".repeat(65);
+        assert!(bad.validate().is_err());
+        bad.devices[0].alias = "ok".into();
+        bad.settings.selected = Some(fresh_id());
+        assert!(bad.validate().is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn partial_disk_full_and_replace_failure_allow_retry_without_losing_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let (mut store, empty) = Store::open(path.clone()).unwrap();
+        store.save(&empty).unwrap();
+        let old = fs::read(&path).unwrap();
+        let data = sample();
+        let error = store
+            .commit(
+                &data,
+                |f, b| {
+                    f.write_all(&b[..10])?;
+                    Err(io::ErrorKind::StorageFull.into())
+                },
+                |_, _| panic!(),
+            )
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(fs::read(&path).unwrap(), old);
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+        // Exercise an actual OS replacement failure against a directory.
+        assert!(
+            store
+                .commit(
+                    &data,
+                    |f, b| f.write_all(b),
+                    |tmp, _| tmp.persist(dir.path()).map(|_| ()).map_err(|e| e.error)
+                )
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), old);
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+        store.save(&data).unwrap();
+        assert_eq!(Store::open(path).unwrap().1, data);
+    }
+
+    #[test]
+    fn stale_writer_cannot_overwrite_a_newer_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let (mut store, data) = Store::open(path.clone()).unwrap();
+        fs::write(&path, b"{\"version\":99}").unwrap();
+        assert!(store.save(&data).is_err());
+        assert_eq!(fs::read(path).unwrap(), b"{\"version\":99}");
+    }
+}

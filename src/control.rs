@@ -14,7 +14,7 @@ use lumalink::{
         ble::{BleAdapter, BleLink},
     },
 };
-use std::{num::NonZeroU128, sync::Arc};
+use std::sync::Arc;
 use tokio::{
     sync::mpsc::Receiver,
     time::{Duration, Instant, timeout},
@@ -22,7 +22,7 @@ use tokio::{
 
 pub enum Request {
     Scan,
-    Connect(usize),
+    Connect(usize, DeviceId),
     Stop,
     Send(Command),
 }
@@ -40,7 +40,7 @@ pub enum State {
 pub struct View {
     pub state: State,
     pub message: String,
-    pub devices: Arc<Vec<String>>,
+    pub devices: Arc<Vec<Candidate>>,
 }
 
 pub trait Backend {
@@ -92,7 +92,7 @@ fn explain(e: Error) -> String {
     .into()
 }
 
-fn label(c: &Candidate) -> String {
+pub fn label(c: &Candidate) -> String {
     let name = fff0::identify(c).unwrap().name;
     let source = if c.source == Observation::SystemCache {
         " · pamięć systemu"
@@ -100,25 +100,22 @@ fn label(c: &Candidate) -> String {
         ""
     };
     let id = &c.binding.peripheral;
-    let suffix = &id[id.char_indices().rev().nth(4).map_or(0, |(i, _)| i)..];
-    format!("{name} · {suffix}{source}")
+    format!("{name} · {id}{source}")
 }
 
 pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show: impl FnMut(View)) {
-    let mut devices = Vec::new();
-    let mut names = Arc::new(Vec::new());
+    let mut candidates = Arc::new(Vec::new());
     while let Some(request) = rx.recv().await {
         if rx.is_closed() {
             break;
         }
         let message = match request {
             Request::Scan => {
-                devices.clear();
-                names = Arc::new(Vec::new());
+                candidates = Arc::new(Vec::new());
                 show(View {
                     state: State::Scanning,
                     message: "Szukam urządzeń Bluetooth…".into(),
-                    devices: names.clone(),
+                    devices: candidates.clone(),
                 });
                 match backend
                     .search(async {
@@ -128,36 +125,36 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
                 {
                     Err(e) => explain(e),
                     Ok(found) => {
-                        devices = found
+                        let mut devices: Vec<_> = found
                             .into_iter()
                             .filter(|c| fff0::identify(c).is_ok())
                             .collect();
                         devices.sort_by_cached_key(|c| {
                             (c.source == Observation::SystemCache, label(c))
                         });
-                        names = Arc::new(devices.iter().map(label).collect());
-                        if devices.is_empty() {
+                        candidates = Arc::new(devices);
+                        if candidates.is_empty() {
                             "Nie znaleziono urządzeń fff0. Sprawdź zasilanie i zasięg.".into()
                         } else {
                             format!(
                                 "Znaleziono urządzeń fff0: {}. Wybierz urządzenie.",
-                                devices.len()
+                                candidates.len()
                             )
                         }
                     }
                 }
             }
-            Request::Connect(i) => {
-                let Some(c) = devices.get(i) else { continue };
+            Request::Connect(i, id) => {
+                let Some(c) = candidates.get(i) else { continue };
                 let mut update = |state, message| {
                     show(View {
                         state,
                         message,
-                        devices: names.clone(),
+                        devices: candidates.clone(),
                     })
                 };
                 update(State::Connecting, "Łączenie…".into());
-                match connected(&backend, c, i, &mut rx, &mut update).await {
+                match connected(&backend, c, id, &mut rx, &mut update).await {
                     Ok(()) => "Rozłączono.".into(),
                     Err(e) => explain(e),
                 }
@@ -167,7 +164,7 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
         show(View {
             state: State::Idle,
             message,
-            devices: names.clone(),
+            devices: candidates.clone(),
         });
     }
 }
@@ -175,7 +172,7 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
 async fn connected(
     backend: &impl Backend,
     c: &Candidate,
-    index: usize,
+    device: DeviceId,
     rx: &mut Receiver<Request>,
     show: &mut impl FnMut(State, String),
 ) -> Result<()> {
@@ -185,8 +182,6 @@ async fn connected(
         r = timeout(Duration::from_secs(5), backend.prepare(c)) => r.map_err(|_|Error::Timeout(Phase::Connect))??,
     };
     tokio::pin!(lost);
-    // IDs are scoped to this scan. No persistent records in this stage.
-    let device = DeviceId(NonZeroU128::new(index as u128 + 1).unwrap());
     let (session, worker) = Session::spawn(device, c.clone(), link)?;
     let mut changes = session.observe();
     let generation = session.connect()?;
