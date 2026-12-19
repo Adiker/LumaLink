@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { Button, ComboBox, LineEdit, Palette, Slider } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, TextEdit, ScrollView, Palette, Slider } from "std-widgets.slint";
+
+export enum Adjustment { white, ct, speed, effect, mic, sensitivity, eq }
 
 component Metric inherits VerticalLayout {
     in property <string> label;
@@ -13,16 +15,19 @@ component Channel inherits HorizontalLayout {
     in property <string> label;
     in property <color> tint;
     in property <bool> active;
+    in property <string> description: root.label;
     in property <int> limit: 255;
-    in-out property <float> level;
+    in property <float> level;
+    callback edit(int);
     spacing: 12px;
     Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.tint; }
     Text { width: 20px; text: root.label; font-weight: 600; color: Palette.foreground; }
-    Slider {
-        accessible-label: root.label;
+    changed level => { knob.value = root.level; }
+    knob := Slider {
+        accessible-label: root.description;
         enabled: root.active;
         maximum: root.limit; step: 1;
-        value <=> root.level;
+        value: root.level; changed(v) => {root.edit(round(v));}
     }
     Text {
         width: 50px; horizontal-alignment: right; color: Palette.foreground;
@@ -58,6 +63,46 @@ export component MainWindow inherits Window {
     in property <int> revision;
     in-out property <bool> confirming;
     private property <bool> manage;
+    in property <string> family;
+    in property <bool> can-white;
+    in property <bool> can-ct;
+    in property <bool> can-scene;
+    in property <bool> can-mic;
+    in property <bool> can-speed;
+    in-out property <int> tab;
+    in-out property <int> page;
+    private property <bool> side: root.page == 1 && root.width >= 1100px;
+    out property <float> display-scale: root.scale;
+    in-out property <string> hex;
+    in-out property <bool> invalid-hex;
+    in property <color> sample;
+    in property <color> hue-color;
+    in property <float> hue;
+    in property <float> sat;
+    in property <float> val;
+    in property <[color]> recent;
+    in-out property <bool> scenes;
+    in-out property <string> query;
+    in-out property <int> effect-index;
+    in property <[string]> effects;
+    in property <string> history;
+    in property <string> version;
+    in property <string> source;
+    in property <[string]> documents;
+    private property <float> light: 50;
+    private property <float> white-level: 50;
+    private property <float> warm: 50;
+    private property <float> speed: 50;
+    private property <float> sensitivity: 50;
+    private property <float> eq: 0;
+    callback select-profile(int);
+    callback pick(color);
+    callback pick-hsv(float,float,float);
+    callback apply-hex();
+    callback open-source();
+    callback filter();
+    callback adjust(Adjustment,int);
+    pure callback document(int) -> string;
     callback remember(bool);
     callback choose-saved(int);
     callback change-theme(int);
@@ -76,197 +121,349 @@ export component MainWindow inherits Window {
     callback close-requested();
     private property <float> scale: 1px / 1phx;
 
-    VerticalLayout {
-        x: 0px; y: 0px; width: root.width; height: root.height;
-        padding: root.height < 630px ? 14px : 32px;
-        spacing: root.height < 630px ? 8px : 20px;
-        HorizontalLayout {
-            spacing: 12px;
-            Rectangle {
-                width: 32px; height: 32px; border-radius: 10px;
-                background: @linear-gradient(140deg, #00a99f, #5645dc);
-                Text { text: "L"; color: white; font-size: 22px; font-weight: 800; horizontal-alignment: center; }
+    forward-focus: keys;
+    keys := FocusScope {
+        width: parent.width; height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if root.confirming {root.confirming=false;}
+                else if root.page != 0 || root.manage {root.page=0;root.manage=false;}
+                else if root.scanning || (!root.idle && !root.ready && !root.closing) {root.stop();}
+                else { root.tab=0; }
+                return accept;
             }
-            Text { text: "LumaLink"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
-            Rectangle { horizontal-stretch: 1; }
-            if !root.probe: Button {
-                text: root.manage ? "Sterowanie" : "Zapisane";
-                enabled: root.idle;
-                clicked => { root.manage = !root.manage; root.confirming = false; }
-            }
-            Text { text: "Motyw"; color: Palette.foreground; }
-            theme := ComboBox {
-                width: 176px;
-                accessible-label: "Motyw";
-                model: ["Systemowy", "Jasny", "Ciemny"];
-                current-index <=> root.theme-index;
-                selected(value) => { root.change-theme(self.current-index); }
-            }
+            return reject;
         }
-        Rectangle { vertical-stretch: 1; }
-        if root.probe: HorizontalLayout {
-            alignment: center;
-            VerticalLayout {
-                width: min(760px, root.width - 80px);
-                spacing: 24px;
-                Text { text: "Podgląd renderowania"; font-size: 30px; font-weight: 700; color: Palette.foreground; }
+        VerticalLayout {
+            x: 0px; y: 0px; width: root.width; height: root.height;
+            padding: root.height < 630px ? 14px : 32px;
+            spacing: root.height < 630px ? 8px : 20px;
+            HorizontalLayout {
+                spacing: 12px;
                 Rectangle {
-                    min-height: 144px;
-                    max-height: 248px;
-                    preferred-height: 240px;
-                    border-radius: 20px;
-                    background: @linear-gradient(110deg, #23135c 0%, #6448eb 23%, #009ebf 47%, #45dfb8 64%, #ffdb82 85%, #ff7157 100%);
-                    for i in 23 : Rectangle {
-                        x: (parent.width - self.width) * (i + 1) / 24;
-                        y: (parent.height - self.height) / 2;
-                        width: 5px;
-                        height: parent.height * (0.36 + 0.22 * Math.sin(i * 35deg));
-                        background: #ffffffcc;
-                        border-radius: 2.5px;
-                    }
+                    width: 32px; height: 32px; border-radius: 10px;
+                    background: @linear-gradient(140deg, #00a99f, #5645dc);
+                    Text { text: "L"; color: white; font-size: 22px; font-weight: 800; horizontal-alignment: center; }
                 }
-                HorizontalLayout {
-                    spacing: 20px;
-                    Metric { label: "Renderer"; value: root.renderer; }
-                    Metric { label: "Rozmiar w pikselach"; value: "\{round(root.width / 1phx)} × \{round(root.height / 1phx)}"; }
-                    Metric { label: "Skala"; value: "\{round(root.scale * 100)}%"; }
+                Text { text: "LumaLink"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.probe: Button {
+                    text: root.manage ? "Sterowanie" : "Zapisane";
+                    enabled: root.idle;
+                    clicked => { root.page = 0; root.manage = !root.manage; root.confirming = false; }
+                }
+                Text { text: "Motyw"; color: Palette.foreground; }
+                theme := ComboBox {
+                    width: 176px;
+                    accessible-label: "Motyw";
+                    model: ["Systemowy", "Jasny", "Ciemny"];
+                    current-index <=> root.theme-index;
+                    selected(value) => { root.change-theme(self.current-index); }
                 }
             }
-        }
-        if !root.probe: HorizontalLayout {
-            alignment: center;
-            VerticalLayout {
-                width: min(860px, root.width - 64px);
-                spacing: root.height < 630px ? 10px : 22px;
-                HorizontalLayout {
-                    spacing: 12px;
-                    Text { text: "Urządzenie"; font-size: 19px; font-weight: 700; color: Palette.foreground; }
-                    ComboBox {
-                        accessible-label: "Urządzenie Bluetooth";
-                        horizontal-stretch: 1;
-                        enabled: root.idle && root.devices.length > 0;
-                        model: root.devices;
-                        current-index <=> root.selection;
-                        selected(value) => { root.confirming = false; root.chosen = true; }
-                    }
-                    Button {
-                        enabled: root.idle || root.scanning;
-                        primary: root.devices.length == 0;
-                        text: root.scanning ? "Anuluj" : "Szukaj";
-                        clicked => { if root.scanning { root.stop(); } else { root.search(); } }
-                    }
-                    Button {
-                        enabled: !root.scanning && !root.closing && root.devices.length > 0 && root.chosen;
-                        primary: root.idle && root.devices.length > 0;
-                        text: root.idle || root.scanning ? "Połącz" : root.ready ? "Rozłącz" : "Anuluj";
-                        clicked => { if root.idle { root.manage = false; root.confirming = false; root.connect-device(root.selection); } else { root.stop(); } }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    Rectangle { width: 9px; height: 9px; border-radius: 5px;
-                        background: root.ready ? #10b981 : root.idle ? #93969f : #eba531; }
-                    Text { text: root.status; color: Palette.foreground; wrap: word-wrap; horizontal-stretch: 1; }
-                }
-                if root.manage: VerticalLayout {
-                    spacing: 10px;
-                    Text { text: "Zapisane urządzenia"; font-size: 19px; font-weight: 700; color: Palette.foreground; }
-                    ComboBox {
-                        accessible-label: "Zapisane urządzenie";
-                        enabled: root.saved.length > 0 && root.idle;
-                        model: root.saved;
-                        current-index <=> root.saved-index;
-                        selected(value) => { root.confirming = false; root.choose-saved(self.current-index); }
-                    }
-                    Text {
-                        text: root.confirming ? "Zastąpić powiązanie zapisanego urządzenia wybranym wynikiem skanowania?" :
-                            root.saved.length == 0 ? "Wyszukaj urządzenie, wybierz je u góry i nadaj mu nazwę." :
-                            root.matched ? "Znaleziono zapisane urządzenie. Możesz zmienić nazwę lub wybrać inne powiązanie." :
-                            "Brak dopasowania. Wyszukaj urządzenie i wybierz je z listy u góry.";
-                        color: Palette.foreground; wrap: word-wrap;
-                    }
-                    LineEdit {
-                        accessible-label: "Nazwa urządzenia";
-                        placeholder-text: "Nazwa urządzenia (1–64 znaki)";
-                        text <=> root.alias;
-                        enabled: !root.read-only && !root.confirming;
+            if root.probe: Rectangle { vertical-stretch: 1; }
+            if root.probe: HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: min(760px, root.width - 80px);
+                    spacing: 24px;
+                    Text { text: "Podgląd renderowania"; font-size: 30px; font-weight: 700; color: Palette.foreground; }
+                    Rectangle {
+                        min-height: 144px;
+                        max-height: 248px;
+                        preferred-height: 240px;
+                        border-radius: 20px;
+                        background: @linear-gradient(110deg, #23135c 0%, #6448eb 23%, #009ebf 47%, #45dfb8 64%, #ffdb82 85%, #ff7157 100%);
+                        for i in 23 : Rectangle {
+                            x: (parent.width - self.width) * (i + 1) / 24;
+                            y: (parent.height - self.height) / 2;
+                            width: 5px;
+                            height: parent.height * (0.36 + 0.22 * Math.sin(i * 35deg));
+                            background: #ffffffcc;
+                            border-radius: 2.5px;
+                        }
                     }
                     HorizontalLayout {
-                        spacing: 12px;
-                        Button {
-                            text: root.confirming ? "Anuluj" : "Zapamiętaj jako nowe";
-                            enabled: root.idle && !root.read-only && root.chosen && root.devices.length > 0;
-                            clicked => { if root.confirming { root.confirming = false; } else { root.remember(false); } }
-                        }
-                        Button {
-                            text: root.confirming ? "Potwierdź powiązanie" : "Powiąż ponownie / zapisz nazwę";
-                            enabled: root.idle && !root.read-only && root.saved.length > 0 && root.chosen && root.devices.length > 0;
-                            clicked => { root.remember(true); }
-                        }
+                        spacing: 20px;
+                        Metric { label: "Renderer"; value: root.renderer; }
+                        Metric { label: "Rozmiar w pikselach"; value: "\{round(root.width / 1phx)} × \{round(root.height / 1phx)}"; }
+                        Metric { label: "Skala"; value: "\{round(root.scale * 100)}%"; }
                     }
-                }
-                if !root.manage: HorizontalLayout {
-                    spacing: 24px;
-                    VerticalLayout {
-                        width: min(264px, root.width * 0.31);
-                        spacing: 12px;
-                        Rectangle {
-                            min-height: 136px;
-                            preferred-height: root.height < 630px ? 150px : 240px;
-                            border-radius: 16px;
-                            background: rgb(round(red.level), round(green.level), round(blue.level));
-                            Rectangle {
-                                height: 34px; width: 138px;
-                                x: (parent.width - self.width)/2; y: parent.height - self.height - 16px;
-                                border-radius: 17px; background: #101523cc;
-                                Text { color: white; text: "Podgląd koloru"; horizontal-alignment: center; }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Button { text: "Włącz"; enabled: root.ready; clicked => { root.power(true); } }
-                            Button { text: "Wyłącz"; enabled: root.ready; clicked => { root.power(false); } }
-                        }
-                    }
-                    VerticalLayout {
-                        spacing: root.height < 630px ? 4px : 12px;
-                        HorizontalLayout {
-                            height: 34px;
-                            Text { text: "Kolor RGB"; font-size: 18px; font-weight: 600; color: Palette.foreground; }
-                            Rectangle { horizontal-stretch: 1; }
-                            Button { text: "Wyślij kolor"; enabled: root.ready;
-                                clicked => { root.send-rgb(round(red.level), round(green.level), round(blue.level)); } }
-                        }
-                        Rectangle { vertical-stretch: 1; }
-                        red := Channel { label: "R"; tint: #ed5459; level: 104; active: root.ready; }
-                        green := Channel { label: "G"; tint: #10b981; level: 80; active: root.ready; }
-                        blue := Channel { label: "B"; tint: #448aff; level: 230; active: root.ready; }
-                        Rectangle { vertical-stretch: 1; }
-                        Rectangle { height: 1px; background: Palette.foreground; opacity: 0.14; }
-                        HorizontalLayout {
-                            height: 34px;
-                            Text { text: "Jasność"; font-size: 18px; font-weight: 600; color: Palette.foreground; }
-                            Rectangle { horizontal-stretch: 1; }
-                            Button { text: "Wyślij jasność"; enabled: root.ready;
-                                clicked => { root.brightness(round(light.level)); } }
-                        }
-                        Rectangle { vertical-stretch: 1; }
-                        light := Channel { label: "☀"; tint: #edb230; level: 50; limit: 100; active: root.ready; }
-                    }
-                }
-                if !root.manage: Text {
-                    text: "Suwaki pokazują wybrane wartości. Urządzenie nie potwierdza stanu światła.";
-                    color: Palette.foreground; opacity: 0.74; wrap: word-wrap;
                 }
             }
-        }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            Text { text: root.probe ? "Slint   /   Fluent" : "fff0  ·  eksperymentalny     /     " + root.renderer; color: Palette.foreground; opacity: 0.72; }
-            Rectangle { horizontal-stretch: 1; }
-            if !root.probe: Text { text: root.notice; color: Palette.foreground; overflow: elide; }
-            if root.save-error: Button { text: "Ponów zapis"; clicked => { root.retry-save(); } }
-            Button { text: "Zamknij"; clicked => { root.close-requested(); } }
+            if !root.probe: ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    x: (parent.width - self.width)/2;
+                    width: min(root.side ? 1240px : 900px, parent.width - 16px);
+                    alignment: start;
+                    padding-top: 6px;
+                    spacing: root.height < 630px ? 8px : 18px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: root.family == "" ? "Urządzenie" : root.family; font-size: 19px; font-weight: 700; color: Palette.foreground; }
+                        if root.ready: Text {
+                            text: root.devices[root.selection];
+                            color: Palette.foreground;
+                            font-weight: 600;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if !root.ready: ComboBox {
+                            accessible-label: "Urządzenie Bluetooth";
+                            horizontal-stretch: 1;
+                            enabled: root.idle && root.devices.length > 0;
+                            model: root.devices;
+                            current-index <=> root.selection;
+                            selected(value) => { root.confirming = false; root.chosen = true; root.select-profile(root.selection); }
+                        }
+                        Button {
+                            enabled: root.idle || root.scanning;
+                            primary: root.devices.length == 0;
+                            text: root.scanning ? "Anuluj" : "Szukaj";
+                            clicked => { if root.scanning { root.stop(); } else { root.search(); } }
+                        }
+                        Button {
+                            enabled: !root.scanning && !root.closing && root.devices.length > 0 && root.chosen;
+                            primary: root.idle && root.devices.length > 0;
+                            text: root.idle || root.scanning ? "Połącz" : root.ready ? "Rozłącz" : "Anuluj";
+                            clicked => { if root.idle { root.manage = false; root.confirming = false; root.connect-device(root.selection); } else { root.stop(); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle { width: 9px; height: 9px; border-radius: 5px;
+                            background: root.ready ? #10b981 : root.idle ? #93969f : #eba531; }
+                        Text { text: root.status; color: Palette.foreground; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
+                    if root.manage: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Zapisane urządzenia"; font-size: 19px; font-weight: 700; color: Palette.foreground; }
+                        ComboBox {
+                            accessible-label: "Zapisane urządzenie";
+                            enabled: root.saved.length > 0 && root.idle;
+                            model: root.saved;
+                            current-index <=> root.saved-index;
+                            selected(value) => { root.confirming = false; root.choose-saved(self.current-index); }
+                        }
+                        Text {
+                            text: root.confirming ? "Zastąpić powiązanie zapisanego urządzenia wybranym wynikiem skanowania?" :
+                                root.saved.length == 0 ? "Wyszukaj urządzenie, wybierz je u góry i nadaj mu nazwę." :
+                                root.matched ? "Znaleziono zapisane urządzenie. Możesz zmienić nazwę lub wybrać inne powiązanie." :
+                                "Brak dopasowania. Wyszukaj urządzenie i wybierz je z listy u góry.";
+                            color: Palette.foreground; wrap: word-wrap;
+                        }
+                        LineEdit {
+                            accessible-label: "Nazwa urządzenia";
+                            placeholder-text: "Nazwa urządzenia (1–64 znaki)";
+                            text <=> root.alias;
+                            enabled: !root.read-only && !root.confirming;
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Button {
+                                text: root.confirming ? "Anuluj" : "Zapamiętaj jako nowe";
+                                enabled: root.idle && !root.read-only && root.chosen && root.devices.length > 0;
+                                clicked => { if root.confirming { root.confirming = false; } else { root.remember(false); } }
+                            }
+                            Button {
+                                text: root.confirming ? "Potwierdź powiązanie" : "Powiąż ponownie / zapisz nazwę";
+                                enabled: root.idle && !root.read-only && root.saved.length > 0 && root.chosen && root.devices.length > 0;
+                                clicked => { root.remember(true); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 22px;
+                        if !root.manage && (root.page == 0 || root.side): VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: start;
+                            spacing: root.height < 630px ? 8px : 14px;
+                            HorizontalLayout {
+                                height: 34px;
+                                spacing: 8px;
+                                Button { text: "Kolor"; primary: root.tab == 0; clicked => { root.tab = 0; } }
+                                if root.can-white || root.can-ct: Button { text: "Biel"; primary: root.tab == 1; clicked => { root.tab = 1; } }
+                                if root.family != "": Button { text: "Efekty"; primary: root.tab == 2; clicked => { root.tab = 2; } }
+                                if root.can-mic: Button { text: "Mikrofon"; primary: root.tab == 3; clicked => { root.tab = 3; } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Button { text: "Włącz"; enabled: root.ready; clicked => { root.power(true); } }
+                                Button { text: "Wyłącz"; enabled: root.ready; clicked => { root.power(false); } }
+                            }
+                            if root.tab == 0: HorizontalLayout {
+                                spacing: 20px;
+                                VerticalLayout {
+                                    width: min(300px,(root.width - (root.side ? 400px : 0px)) * 0.34);
+                                    spacing: 8px;
+                                    Rectangle {
+                                        height: root.height < 630px ? 106px : 176px;
+                                        background: @linear-gradient(90deg,white,root.hue-color);
+                                        Rectangle { background: @linear-gradient(180deg,transparent,black); }
+                                        Rectangle {
+                                            width: 14px; height: 14px; border-radius: 7px;
+                                            x: (parent.width - self.width)*root.sat; y: (parent.height - self.height)*(1-root.val);
+                                            border-width: 2px; border-color: white; background: root.sample;
+                                            drop-shadow-blur: 4px; drop-shadow-color: #000a;
+                                        }
+                                        TouchArea {
+                                            function pick-point() {
+                                                root.pick-hsv(root.hue, clamp(self.mouse-x/self.width,0,1), clamp(1-self.mouse-y/self.height,0,1));
+                                            }
+                                            pointer-event(e) => { if e.kind == PointerEventKind.down {self.pick-point();} }
+                                            moved => { if self.pressed { self.pick-point(); } }
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 24px;
+                                        Rectangle { y: 8px; height: 8px; border-radius: 4px; background: @linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
+                                        in property <float> angle-value: root.hue;
+                                        changed angle-value => {hue-bar.value=self.angle-value;}
+                                        hue-bar := Slider { accessible-label: "Odcień"; maximum: 359; step: 1; value: root.hue; changed(v) => { root.pick-hsv(v,root.sat,root.val); } }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        height: 34px;
+                                        Rectangle { background: root.sample; border-radius: 6px; width: 54px; }
+                                        LineEdit {
+                                            accessible-label: "Kolor HEX"; text <=> root.hex;
+                                            edited => {root.invalid-hex = true;}
+                                            accepted => {root.apply-hex();}
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    HorizontalLayout {
+                                        height: 34px;
+                                        Text { text: "Kolor RGB"; font-size: 18px; font-weight: 700; color: Palette.foreground; }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Button { text: "Wyślij kolor"; enabled: root.ready; clicked => { root.apply-hex(); } }
+                                    }
+                                    Channel { label: "R"; tint: #ed5459; level: root.sample.red; active: true; edit(v) => {root.pick(rgb(v,root.sample.green,root.sample.blue));} }
+                                    Channel { label: "G"; tint: #10b981; level: root.sample.green; active: true; edit(v) => {root.pick(rgb(root.sample.red,v,root.sample.blue));} }
+                                    Channel { label: "B"; tint: #448aff; level: root.sample.blue; active: true; edit(v) => {root.pick(rgb(root.sample.red,root.sample.green,v));} }
+                                    Channel { label: "S"; tint: root.hue-color; limit: 100; level: root.sat*100; active: true; edit(v) => {root.pick-hsv(root.hue,v/100,root.val);} }
+                                    Channel { label: "V"; tint: root.sample; limit: 100; level: root.val*100; active: true; edit(v) => {root.pick-hsv(root.hue,root.sat,v/100);} }
+                                    HorizontalLayout {
+                                        spacing: 6px; alignment: start;
+                                        Text { text: root.recent.length > 0 ? "Ostatnie" : "Tutaj pojawią się ostatnio wybrane kolory."; overflow: elide; color: Palette.foreground; }
+                                        for c in root.recent: Rectangle { width: 34px; height: 32px; Button {
+                                            width: 34px; accessible-label: "Wybierz ostatni kolor RGB " + c.red + ", " + c.green + ", " + c.blue;
+                                            clicked => {root.pick(c);} } Rectangle { x: 5px; y: 5px; width: 24px; height: 22px; border-radius: 4px; background: c; }
+                                        }
+                                    }
+                                }
+                            }
+                            if root.tab == 0 && root.invalid-hex: Text { text: "Wpisz 6 cyfr HEX, np. #FF7020. Enter wysyła kolor tylko przy aktywnym połączeniu."; color: Palette.foreground; wrap: word-wrap; }
+                            if root.tab == 1: VerticalLayout {
+                                spacing: root.height < 630px ? 8px : 14px;
+                                if root.can-white: HorizontalLayout {
+                                    spacing: 12px;
+                                    Channel { label: "W"; tint: white; level: root.white-level; edit(v) => {root.white-level = v;} limit: 100; active: root.ready; }
+                                    Button { text: "Wyślij biel"; enabled: root.ready; clicked => {root.adjust(Adjustment.white,round(root.white-level));} }
+                                }
+                                if root.can-ct: VerticalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Ciepła " + round(root.warm) + "%   ·   Zimna " + (100-round(root.warm)) + "%"; color: Palette.foreground; }
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Channel { label: "CT"; tint: #ffbb77; level: root.warm; edit(v) => {root.warm = v;} limit: 100; active: root.ready; }
+                                        Button { text: "Wyślij proporcje"; enabled: root.ready; clicked => {root.adjust(Adjustment.ct,round(root.warm));} }
+                                    }
+                                }
+                            }
+                            if root.tab == 2: VerticalLayout {
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Button { text: "Efekty " + root.family; primary: !root.scenes; clicked => {root.scenes=false;root.query="";root.filter();} }
+                                    if root.can-scene: Button { text: "Sceny sprzętowe"; primary: root.scenes; clicked => {root.scenes=true;root.query="";root.filter();} }
+                                    LineEdit { accessible-label: "Szukaj efektu"; placeholder-text: "Nazwa, grupa lub ID"; text <=> root.query; edited => {root.filter();} }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    ComboBox { accessible-label: "Katalog"; horizontal-stretch: 1; model: root.effects; current-index <=> root.effect-index; enabled: root.effects.length > 0; }
+                                    Text { text: root.effects.length == 0 ? "Brak wyników" : "Wyniki  " + root.effects.length; color: Palette.foreground; }
+                                    Button { text: "Uruchom"; enabled: root.ready && root.effects.length > 0; clicked => {root.adjust(Adjustment.effect,0);} }
+                                }
+                                if root.scenes: Text { text: "Sceny zapisane fabrycznie w kontrolerze. Obsługa eksperymentalna."; color: Palette.foreground; wrap: word-wrap; }
+                                if root.can-speed && !root.scenes: HorizontalLayout {
+                                    spacing: 10px;
+                                    Channel { label: "↠"; tint: #ba8bff; level: root.speed; edit(v) => {root.speed = v;} active: root.ready; limit: 100; description: "Szybkość"; }
+                                    Button { text: "Wyślij szybkość"; enabled: root.ready; clicked => {root.adjust(Adjustment.speed,round(root.speed));} }
+                                }
+                            }
+                            if root.tab == 3: VerticalLayout {
+                                spacing: 12px;
+                                Text { text: "Mikrofon kontrolera · obsługa eksperymentalna. Aplikacja nie nagrywa dźwięku."; color: Palette.foreground; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Button { text: "Włącz mikrofon"; enabled: root.ready; clicked => {root.adjust(Adjustment.mic,1);} }
+                                    Button { text: "Wyłącz mikrofon"; enabled: root.ready; clicked => {root.adjust(Adjustment.mic,0);} }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Channel { label: "%"; description: "Czułość mikrofonu"; tint: #00b3ac; level: root.sensitivity; edit(v) => {root.sensitivity = v;} active: root.ready; limit: 100; }
+                                    Button { text: "Wyślij czułość"; enabled: root.ready; clicked => {root.adjust(Adjustment.sensitivity,round(root.sensitivity));} }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Channel { label: "EQ"; tint: #ba8bff; level: root.eq; edit(v) => {root.eq = v;} active: root.ready; }
+                                    Button { text: "Wyślij tryb EQ"; enabled: root.ready; clicked => {root.adjust(Adjustment.eq,round(root.eq));} }
+                                }
+                            }
+                            Rectangle { height: 1px; background: Palette.foreground; opacity: 0.18; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Channel { label: "☀"; description: "Jasność"; tint: #edb230; level: root.light; edit(v) => {root.light = v;} limit: 100; active: root.ready; }
+                                Button { text: "Wyślij jasność"; enabled: root.ready; clicked => {root.brightness(round(root.light));} }
+                            }
+                            Text { text: "Podgląd i suwaki pokazują wybór. Kontroler nie potwierdza stanu światła."; color: Palette.foreground; opacity: 0.8; wrap: word-wrap; }
+                        }
+                        if root.page == 1: VerticalLayout {
+                            max-width: root.side ? 330px : 900px;
+                            min-width: root.side ? 330px : 0px;
+                            alignment: start;
+                            spacing: 10px;
+                            Text { text: "Diagnostyka  ·  " + root.renderer + "  ·  " + round(root.scale*100) + "%"; wrap: word-wrap; font-size: 18px; font-weight: 700; color: Palette.foreground; }
+                            Text { text: (root.family == "" ? "Brak wybranego profilu" : "fff0 / " + root.family) + "     ·     GATT  " + (root.ready ? "FFF0 / FFF3 · gotowe" : root.idle || root.scanning ? "brak sesji" : root.closing ? "zamykanie" : "łączenie i weryfikacja"); color: Palette.foreground; wrap: word-wrap; }
+                            if root.family != "": Text {
+                                text: "RGB  ·  Jasność" + (root.can-white ? "  ·  W" : "") + (root.can-ct ? "  ·  CT" : "") + (root.can-mic ? "  ·  Mikrofon" : "") + (root.can-scene ? "  ·  Sceny sprzętowe" : "");
+                                color: Palette.foreground; wrap: word-wrap;
+                            }
+                            Text { text: "Historia bez nazw i adresów · najnowsze zdarzenia na górze"; color: Palette.foreground; wrap: word-wrap; }
+                            TextEdit { accessible-label: "Historia zdarzeń"; height: root.side ? 240px : 174px; read-only: true; text: root.history; }
+                            Button { text: "Wróć do sterowania"; clicked => {root.page=0;} }
+                        }
+                    }
+                    if root.page == 2: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Licencje i kod źródłowy  ·  LumaLink " + root.version; font-size: 19px; font-weight: 700; color: Palette.foreground; }
+                        Text { text: "© 2026 Adiker i współautorzy LumaLink · GPL-3.0-only\nMożesz modyfikować i rozpowszechniać program na warunkach GPLv3. Bez gwarancji w zakresie dozwolonym prawem. Slint na GPLv3. LED_UNION na MIT."; color: Palette.foreground; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit { accessible-label: "Adres kodu źródłowego"; read-only: true; text: root.source; }
+                            Button { text: "Otwórz źródła"; clicked => {root.open-source();} }
+                        }
+                        docs := ComboBox { accessible-label: "Wybierz dokument"; model: root.documents; }
+                        TextEdit { accessible-label: "Treść licencji"; height: 210px; read-only: true; text: root.document(docs.current-index); }
+                        Button { text: "Wróć do sterowania"; clicked => {root.page=0;} }
+                    }
+                }
+            }
+            if root.probe: Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 8px;
+                if !root.probe: Button { text: "Diagnostyka"; primary: root.page == 1; clicked => {root.manage=false; root.page=root.page==1?0:1;} }
+                if !root.probe: Button { text: "Licencje i kod źródłowy"; primary: root.page == 2; clicked => {root.manage=false;root.page=root.page==2?0:2;} }
+                if root.probe || (root.width > 950px && !root.save-error): Text { text: root.probe ? "Slint   /   Fluent" : "fff0  ·  eksperymentalny     /     " + root.renderer; color: Palette.foreground; opacity: 0.72; }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.probe: Text { text: root.notice; color: Palette.foreground; overflow: elide; }
+                if root.save-error: Button { text: "Ponów zapis"; clicked => { root.retry-save(); } }
+                Button { text: "Zamknij"; clicked => { root.close-requested(); } }
+            }
         }
     }
 }

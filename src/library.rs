@@ -84,6 +84,11 @@ impl Library {
         ui.set_confirming(false);
     }
 
+    pub fn set_profile(&self, ui: &MainWindow, index: usize) {
+        let found = self.scan.get(index).and_then(|c| fff0::identify(c).ok());
+        crate::panel::profile(ui, found.as_ref().map(|m| &m.profile));
+    }
+
     fn select(&self, ui: &MainWindow, index: usize) {
         let record = self.data.devices.get(index);
         ui.set_alias(record.map_or_else(Default::default, |d| d.alias.clone().into()));
@@ -95,6 +100,11 @@ impl Library {
         ui.set_matched(matched.is_some());
         ui.set_chosen(record.is_none() || matched.is_some());
         ui.set_selection(matched.unwrap_or(0) as i32);
+        if ui.get_chosen() {
+            self.set_profile(ui, matched.unwrap_or(0));
+        } else {
+            crate::panel::profile(ui, None);
+        }
     }
 
     fn save(&self, ui: &MainWindow) {

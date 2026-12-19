@@ -77,16 +77,26 @@ impl Backend for Bluetooth {
     }
 }
 
-fn explain(e: Error) -> String {
+pub(super) fn explain(e: Error) -> String {
     match e {
-        Error::AdapterUnavailable => "Włącz Bluetooth i sprawdź dostępność adaptera.",
-        Error::PermissionDenied => "System odmówił dostępu do Bluetooth.",
+        Error::AdapterUnavailable => {
+            "Brak dostępnego adaptera. Włącz Bluetooth i sprawdź połączenie USB."
+        }
+        Error::PermissionDenied => {
+            "System odmówił dostępu do Bluetooth. Sprawdź uprawnienia aplikacji."
+        }
         Error::NeedsRebinding => "Urządzenie niedostępne. Wyszukaj je ponownie.",
-        Error::ProfileMismatch => "Niezgodny profil. Wymagane zapisywalne FFF3 w FFF0.",
+        Error::ProfileMismatch => {
+            "Brak zapisywalnego FFF3 w usłudze FFF0. Wybierz zgodny kontroler."
+        }
         Error::Disconnected => "Utracono połączenie. Możesz połączyć ponownie.",
         Error::Busy => "Urządzenie zajęte. Sprawdź inne połączenia.",
         Error::Interrupted => "Anulowano.",
-        Error::Timeout(_) => "Przekroczono czas operacji Bluetooth.",
+        Error::Timeout(Phase::Write) => {
+            "Przekroczono czas zapisu. Sprawdź światło przed ponowieniem."
+        }
+        Error::Timeout(_) => "Przekroczono czas operacji Bluetooth. Sprawdź zasięg kontrolera.",
+        Error::Invalid(_) => "Polecenie nie pasuje do profilu. Sprawdź wybraną funkcję.",
         _ => "Błąd komunikacji Bluetooth. Sprawdź urządzenie.",
     }
     .into()
@@ -249,10 +259,34 @@ fn describe(result: OperationResult) -> Option<String> {
             Some(Command::Mode(Mode::Rgb(v))) => {
                 format!("Wysłano RGB · {} / {} / {}.", v.red, v.green, v.blue)
             }
-            _ => "Wysłano.".into(),
+            Some(Command::Speed(p)) => format!("Wysłano szybkość {}%.", p.value()),
+            Some(Command::Sensitivity(p)) => format!("Wysłano czułość {}%.", p.value()),
+            Some(Command::Microphone(on)) => format!(
+                "Wysłano polecenie {} mikrofonu.",
+                if on { "włączenia" } else { "wyłączenia" }
+            ),
+            Some(Command::Mode(Mode::White(p))) => format!("Wysłano biel {}%.", p.value()),
+            Some(Command::Mode(Mode::Ct(m))) => format!(
+                "Wysłano CT · ciepła {}%, zimna {}%.",
+                m.warm.value(),
+                m.cool().value()
+            ),
+            Some(Command::Mode(Mode::Effect { key, .. })) => {
+                use lumalink::model::EffectKind::*;
+                let kind = match key.kind {
+                    Effect => "efekt",
+                    HardwareScene => "scenę sprzętową",
+                    Sound => "tryb EQ",
+                };
+                format!("Wysłano {kind} #{}.", key.id)
+            }
+            None => "Wysłano.".into(),
         },
         Outcome::Failed(e) | Outcome::Skipped(e) => explain(e),
         Outcome::Superseded => return None,
-        _ => "Nie potwierdzono wysłania polecenia.".into(),
+        Outcome::Unknown(e) | Outcome::PartiallySent(e) => {
+            format!("Wynik niepewny. {}", explain(e))
+        }
+        Outcome::Cancelled => "Anulowano polecenie.".into(),
     })
 }

@@ -3,6 +3,7 @@
 mod config;
 mod control;
 mod library;
+mod panel;
 use control::{Request, State, View};
 use lumalink::model::{Command, Mode, Percent, Rgb};
 use serde_json as _;
@@ -121,6 +122,15 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
     let f = send.clone();
     ui.on_search(move || f(Request::Scan));
     let f = send.clone();
+    panel::bind(ui, send.clone());
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_select_profile(move |i| {
+        shared
+            .lock()
+            .unwrap()
+            .set_profile(&weak.unwrap(), i as usize)
+    });
     let weak = ui.as_weak();
     ui.on_connect_device(move |i| {
         let Ok(i) = usize::try_from(i) else { return };
@@ -136,8 +146,13 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
     let f = send.clone();
     ui.on_power(move |on| f(Request::Send(Command::Power(on))));
     let f = send.clone();
+    let weak = ui.as_weak();
     ui.on_send_rgb(move |r, g, b| {
         if let Ok(rgb) = Rgb::try_from([r, g, b]) {
+            panel::recent(
+                &weak.unwrap(),
+                slint::Color::from_rgb_u8(rgb.red, rgb.green, rgb.blue),
+            );
             f(Request::Send(Command::Mode(Mode::Rgb(rgb))))
         }
     });
@@ -150,12 +165,21 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
 
 // At most one pending event-loop callback, carrying the latest complete view.
 fn updates(weak: slint::Weak<MainWindow>, library: library::Shared) -> impl FnMut(View) {
+    let history = Arc::new(Mutex::new(std::collections::VecDeque::new()));
     let pending = Arc::new(Mutex::new(None));
     move |view| {
+        {
+            let mut events = history.lock().unwrap();
+            if events.len() == 256 {
+                events.pop_front();
+            }
+            events.push_back(view.message.clone());
+        }
         if pending.lock().unwrap().replace(view).is_some() {
             return;
         }
         let slot = pending.clone();
+        let history = history.clone();
         let library = library.clone();
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let view = slot.lock().unwrap().take().unwrap();
@@ -164,6 +188,17 @@ fn updates(weak: slint::Weak<MainWindow>, library: library::Shared) -> impl FnMu
             ui.set_scanning(view.state == State::Scanning);
             ui.set_ready(view.state == State::Ready);
             ui.set_closing(view.state == State::Closing);
+            ui.set_history(
+                history
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(String::as_str)
+                    .rev()
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .into(),
+            );
             ui.set_status(view.message.into());
         });
     }

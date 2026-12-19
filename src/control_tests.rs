@@ -230,6 +230,7 @@ fn slint_callbacks_drive_the_simulated_controller() {
         .renderer_name(RENDERER.into())
         .select()
         .unwrap();
+    panel::tests::check_callbacks();
     let ui = MainWindow::new().unwrap();
     let trace = Trace::new();
     let step = Rc::new(Cell::new(0));
@@ -272,11 +273,22 @@ fn slint_callbacks_drive_the_simulated_controller() {
                     ui.invoke_connect_device(ui.get_selection())
                 }
                 2 if ui.get_ready() => ui.invoke_power(true),
-                3 if sent => ui.invoke_send_rgb(255, 112, 32),
+                3 if sent => {
+                    ui.set_hex("#invalid".into());
+                    ui.invoke_apply_hex();
+                    assert!(ui.get_invalid_hex());
+                    ui.set_hex("ff7020".into());
+                    ui.invoke_apply_hex();
+                    assert_eq!(ui.get_hex(), "#FF7020");
+                    assert_eq!(ui.get_recent().row_count(), 1);
+                }
                 4 if ui.get_status().contains("RGB") => ui.invoke_brightness(25),
                 5 if ui.get_status().contains("25%") => ui.invoke_power(false),
                 6 if ui.get_status().contains("wyłączenia") => ui.invoke_stop(),
                 8 if ui.get_ready() => {
+                    assert!(ui.get_history().contains("Wysłano RGB"));
+                    assert!(!ui.get_history().contains("Półka"));
+                    assert!(!ui.get_history().contains("device-1"));
                     ui.invoke_change_theme(2);
                     slint::quit_event_loop().unwrap();
                 }
@@ -289,6 +301,12 @@ fn slint_callbacks_drive_the_simulated_controller() {
         let _ = slint::quit_event_loop();
     });
     ui.show().unwrap();
+    let original = ui.window().scale_factor();
+    for scale_factor in [1., 1.25, 1.5, 2., original] {
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor });
+        assert!((ui.get_display_scale() - scale_factor).abs() < 0.001);
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");
     let (mut store, mut data) = config::Store::open(path.clone()).unwrap();

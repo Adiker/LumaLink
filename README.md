@@ -2,7 +2,7 @@
 
 LumaLink to projekt desktopowego kontrolera oświetlenia Bluetooth Low Energy
 dla Linuksa i Windows. Interfejs Slint umożliwia wyszukanie i połączenie
-jednego kontrolera fff0 oraz wysłanie poleceń zasilania, RGB i jasności.
+jednego kontrolera fff0. Panel dobiera funkcje do rozpoznanego profilu.
 
 Etap 03 dodaje do biblioteki
 [model domenowy](docs/model.md). Etap 04 udostępnia [wzorce fff0](docs/fff0-vectors.md)
@@ -13,6 +13,7 @@ Etap 08 łączy [sesje i kolejki poleceń](docs/sessions.md) z symulatorem.
 Etap 09 dodaje [adapter BlueZ i WinRT oraz diagnostykę BLE](docs/ble.md).
 Etap 10 łączy [panel Slint z sesją Tokio](docs/control.md).
 Etap 11 dodaje [ustawienia, zapis urządzeń i ponowne powiązanie](docs/configuration.md).
+Etap 12 udostępnia [panel fff0, diagnostykę i licencje offline](docs/panel.md).
 
 ```sh
 cargo run --release --locked
