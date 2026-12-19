@@ -8,7 +8,8 @@ do testów. Etap 05 dodaje [identyfikację fff0 i kontrolę GATT](docs/fff0-iden
 Etap 06 udostępnia [kodery ramek i katalogi efektów](docs/fff0-encoding.md).
 Etap 07 dodaje [testowy symulator transportu BLE](docs/transport.md).
 Etap 08 łączy [sesje i kolejki poleceń](docs/sessions.md) z symulatorem.
-Program nie korzysta jeszcze z Bluetooth.
+Etap 09 dodaje [adapter BlueZ i WinRT oraz diagnostykę BLE](docs/ble.md).
+Okno próbne Slint nadal nie uruchamia Bluetooth.
 
 ```sh
 cargo run --release --locked

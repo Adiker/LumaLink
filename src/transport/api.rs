@@ -15,6 +15,10 @@ pub trait Scanner {
     /// None signals the end of the observation stream.
     fn next(&mut self) -> impl Future<Output = Result<Option<Candidate>>> + Send;
     fn stop(&mut self) -> impl Future<Output = Result<()>> + Send;
+    /// One final refresh after a successful scan, including late names.
+    fn snapshot(&mut self) -> impl Future<Output = Result<Vec<Candidate>>> + Send {
+        async { Ok(Vec::new()) }
+    }
 }
 
 pub trait Link {

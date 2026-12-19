@@ -4,14 +4,14 @@
 DeviceId i implementację Link. Właściciel urządzeń tworzy jeden uchwyt
 Session na fizyczny kontroler w środowisku Tokio. Osobne zadanie przejmuje
 Link i zwraca go po zakończeniu. W testach używamy [symulatora](transport.md).
-Nie ma dostępu do adaptera systemowego.
+[Adapter systemowy](ble.md) jest dostępny od Etapu 09.
 
 ## Wykrywanie i połączenie
 
 [Zbieranie obserwacji](../src/app/scan.rs) grupuje dane po parze adapter
 i identyfikator systemowy. Zachowuje ostatnie niepuste nazwy oraz uzupełnia
 dane reklamowe. Wywołujący przekazuje sygnał anulowania i czeka na zakończenie
-collect, w tym stop. Samo przerwanie zadania z zewnątrz nie gwarantuje stop.
+collect, w tym stop. Przy porzuceniu skanera systemowego dodatkowe sprzątanie wymaga działającego środowiska Tokio.
 
 Sesja sprawdza powiązanie i nazwę przed próbą. Polecenia i jawne connect
 współdzielą bieżącą próbę. Kolejność stanów to Offline → Connecting →
