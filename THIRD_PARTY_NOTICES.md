@@ -41,3 +41,8 @@ nazw i możliwości do [modułu Rust](src/protocol/fff0.rs). Rozszerzono
 eksporter o przypadki rozpoznawania nazw z `frames.test.ts` i własne
 próby graniczne. [Wzorce profili](tests/fixtures/fff0/profiles.json)
 zawierają wyniki funkcji `matches` i `caps`.
+
+W Etapie 06 przeniesiono reguły kodowania z `fff0.ts` i `types.ts`
+do [kodera Rust](src/protocol/fff0/encoder.rs). Z `effects.ts` tej samej
+rewizji LED_UNION wygenerowano [katalogi Rust](src/protocol/catalog_data.rs)
+z oryginalnymi nazwami, grupami, kolejnością i identyfikatorami.

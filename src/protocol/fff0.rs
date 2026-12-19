@@ -2,7 +2,7 @@
 // Name and capability rules adapted from LED_UNION (MIT).
 // Copyright (c) 2026 LED Union contributors. See LICENSES/LED_UNION-MIT.txt.
 
-//! Pure fff0 identification. Advertised services alone cannot identify the protocol.
+//! Pure fff0 identification and frame encoding. Advertised services alone cannot identify the protocol.
 
 use crate::model::{
     Candidate, Capabilities, Catalog, Driver, Output, Percent, Profile, ProfileKey, Verification,
@@ -177,3 +177,6 @@ impl Match<'_> {
         Err(GattError::MissingService)
     }
 }
+
+mod encoder;
+pub use encoder::{Encoder, Frame, WireCommand, WireError};

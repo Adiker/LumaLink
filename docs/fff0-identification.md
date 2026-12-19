@@ -42,7 +42,7 @@ W 16 przypadkach `null` oznacza brak dopasowania. Dla 24 pozostałych
 [test Rust](../tests/fff0_profiles.rs) porównuje wszystkie osiem flag.
 [Drugi test](../tests/fff0_vectors.rs) weryfikuje wariant każdego z 427
 przypadków Etapu 04. Bezpośrednie wywołania W i CT z emitera nie są
-deklaracją możliwości. Porównanie bajtów kodera należy do Etapu 06.
+deklaracją możliwości. Porównanie bajtów kodera opisuje [Etap 06](fff0-encoding.md).
 
 ```sh
 (cd tests/fixtures/fff0 && sha256sum --check SHA256SUMS)

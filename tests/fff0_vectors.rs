@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use lumalink::model::{Catalog, Command, Driver, EffectKey, EffectKind, Mode, Output as Target};
+use lumalink::protocol::{
+    catalog,
+    fff0::{Encoder, WireCommand, WireError},
+};
+
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -274,4 +280,113 @@ fn rust_identifies_every_typescript_vector_variant() {
         let profile = lumalink::protocol::fff0::profile(&case.name).expect(&case.id);
         assert_eq!(profile.key.variant, case.variant, "{}", case.id);
     }
+}
+
+fn wire_call(encoder: &Encoder, call: &[Value]) -> WireCommand {
+    use WireCommand::*;
+    let n = |v: &Value| v.as_f64().unwrap();
+    match (call[0].as_str().unwrap(), &call[1..]) {
+        ("onConnect", []) => OnConnect,
+        ("customEffect", []) => CustomEffect,
+        ("power", [Value::Bool(on)]) => Power(*on),
+        ("rgb", [r, g, b]) => Rgb(n(r), n(g), n(b)),
+        ("brightness", [v]) => Brightness(n(v)),
+        ("speed", [v]) => Speed(n(v)),
+        ("white", [v]) => White(n(v)),
+        ("cct", [w, c]) => Cct(n(w), n(c)),
+        ("soundEnable", [Value::Bool(on)]) => SoundEnable(*on),
+        ("soundSensitivity", [v]) => SoundSensitivity(n(v)),
+        ("soundMode", [v, Value::String(source)]) if matches!(source.as_str(), "mic" | "music") => {
+            SoundMode(n(v))
+        }
+        ("effect", [fx]) => Effect(EffectKey {
+            driver: Driver::Fff0,
+            catalog: encoder.catalog(),
+            kind: if fx["group"] == "Scenes" {
+                EffectKind::HardwareScene
+            } else {
+                EffectKind::Effect
+            },
+            id: fx["id"].as_u64().unwrap().try_into().unwrap(),
+        }),
+        _ => panic!("unhandled input: {call:?}"),
+    }
+}
+
+#[test]
+fn rust_matches_every_typescript_byte_and_status() {
+    let reference = corpus();
+    let mut actual = corpus();
+    let mut counts = [0; 3];
+    for case in &mut actual.cases {
+        let encoder = Encoder::new(&case.name).expect(&case.id);
+        for step in &mut case.steps {
+            let call = wire_call(&encoder, &step.call);
+            let (index, status, frames) = match encoder.encode_wire(call) {
+                Ok(Some(frame)) => (
+                    0,
+                    "frames",
+                    vec![frame.iter().map(|b| format!("{b:02X}")).collect()],
+                ),
+                Ok(None) => (1, "no_frames", vec![]),
+                Err(WireError::Unsupported) => (2, "unsupported", vec![]),
+                Err(e) => panic!("{}: {e:?}", case.id),
+            };
+            counts[index] += 1;
+            step.expected = Output {
+                status: status.into(),
+                frames,
+            };
+        }
+    }
+    compare(&reference, &actual).unwrap();
+    assert_eq!(counts, [429, 1, 2]);
+    println!(
+        "{} cases, {} results, {} frames, {} bytes, 0 differences",
+        actual.cases.len(),
+        counts.iter().sum::<usize>(),
+        counts[0],
+        counts[0] * std::mem::size_of::<lumalink::protocol::fff0::Frame>()
+    );
+}
+
+#[test]
+fn domain_catalog_matches_every_entry_in_order_and_in_full() {
+    let data = corpus();
+    let mut cases = data.cases.iter().filter(|c| c.id.starts_with("catalog-"));
+    let mut counts = [0; 3];
+    for (name, table) in [
+        ("MELK-OA21 A1", Catalog::Melk),
+        ("ELK-BLEDOM", Catalog::Lotus),
+    ] {
+        let encoder = Encoder::new(name).unwrap();
+        for entry in catalog::entries(table) {
+            let case = cases.next().unwrap();
+            let step = &case.steps[0];
+            let key = entry.key;
+            let (kind, i) = match (table, key.kind) {
+                (Catalog::Melk, EffectKind::Effect) => ("melk", 0),
+                (Catalog::Melk, EffectKind::HardwareScene) => ("scene", 1),
+                (Catalog::Lotus, EffectKind::Effect) => ("lotus", 2),
+                _ => panic!("{entry:?}"),
+            };
+            assert_eq!(case.id, format!("catalog-{kind}-{}", key.id));
+            assert_eq!(case.name, name);
+            assert!(!entry.name.is_empty());
+            assert_eq!(entry.group, step.call[1]["group"].as_str());
+            assert_eq!(catalog::find(key), Some(entry));
+            let command = Command::Mode(Mode::Effect { key, speed: None });
+            let frames = encoder.encode(Target::Main, command).unwrap();
+            assert_eq!(frames.len(), 1);
+            assert_eq!(
+                frames[0].as_slice(),
+                decode(&step.expected.frames[0]).unwrap(),
+                "{}",
+                case.id
+            );
+            counts[i] += 1;
+        }
+    }
+    assert!(cases.next().is_none());
+    assert_eq!(counts, [213, 28, 29]);
 }

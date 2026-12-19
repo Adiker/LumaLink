@@ -71,8 +71,8 @@ git -C target/stage04/upstream fetch --depth=1 https://github.com/chameleonbr/LE
 node scripts/fff0/export.mts target/stage04/upstream
 ```
 
-Domyślnie eksport porównuje zawartość obu plików JSON i manifestu bajt po bajcie bez zapisu.
-Tylko jawne `--write` aktualizuje wzorce i [SHA256SUMS](../tests/fixtures/fff0/SHA256SUMS).
+Domyślnie eksport porównuje zawartość obu plików JSON, manifestu i katalogu Rust bajt po bajcie bez zapisu.
+Tylko jawne `--write` aktualizuje [katalog Rust](fff0-encoding.md), wzorce i [SHA256SUMS](../tests/fixtures/fff0/SHA256SUMS).
 Każdą aktualizację należy ocenić w oddzielnej zmianie. CI weryfikuje sumę
 i uruchamia testy Rust bez wykonywania kodu zewnętrznego projektu.
 
