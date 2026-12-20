@@ -26,9 +26,9 @@ Wybranie zakładki, zmiana motywu i otwarcie diagnostyki nie wysyłają ramek.
 | Pozostałe MELK | wg nazwy | wg nazwy | 213 | 28 | tak |
 | Lotus (ELK, XSL, CLK) | tak | tak | 29 | brak | tak |
 
-Tabela opisuje możliwości sterownika. Działanie mikrofonu i scen sprzętowych
-na OA21 pozostaje eksperymentalne. [Test fizyczny Etapu 10](control.md)
-obejmował zasilanie, RGB i jasność. Identyfikator efektu ma znaczenie
+Tabela opisuje możliwości sterownika. [Odbiór F6 na Linuksie](f6-linux.md)
+potwierdził na jednym OA21 działanie mikrofonu i sceny Candlelight #4.
+Pozostałe sceny sprzętowe wymagają odrębnych prób. Identyfikator efektu ma znaczenie
 w obrębie właściwej rodziny i rodzaju polecenia. [Koder](fff0-encoding.md)
 ponownie sprawdza profil przed zapisem.
 
