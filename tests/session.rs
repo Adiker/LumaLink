@@ -763,3 +763,98 @@ async fn power_and_batch_boundaries_preserve_sliders_and_protect_active_sequence
     );
     finish(s, task).await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn scene_replacement_off_and_active_batch_boundaries() {
+    let trace = Trace::new();
+    let (s, worker) = start(
+        &trace,
+        device("A"),
+        layout(),
+        [
+            connect(100),
+            discover(0),
+            write(0),
+            write(50),
+            write(0),
+            write(0),
+            write(0),
+            close(),
+        ],
+    );
+    let mut look = Look {
+        power: Some(true),
+        ..Default::default()
+    };
+    look.adjust(brightness(40));
+    look.adjust(rgb(1));
+    let old = s.try_scene(op(1), look, end()).unwrap();
+    let off = s.try_scene(op(2), look, end()).unwrap();
+    assert_eq!(old.await.unwrap().outcome, Outcome::Superseded);
+    assert_eq!(
+        s.adjust_pending_scene(Command::Power(false))
+            .unwrap()
+            .1
+            .commands(),
+        [Command::Power(false)]
+    );
+    assert_eq!(off.await.unwrap().outcome, Outcome::Sent);
+    let active = s.try_scene(op(3), look, end()).unwrap();
+    sleep(ms(10)).await;
+    assert!(s.adjust_pending_scene(brightness(80)).is_none());
+    let last = s.try_send(op(4), brightness(80), end()).unwrap();
+    assert_eq!(active.await.unwrap().outcome, Outcome::Sent);
+    assert_eq!(last.await.unwrap().outcome, Outcome::Sent);
+    let frames = writes(&trace);
+    assert_eq!(
+        frames.iter().map(|(_, b)| b[2]).collect::<Vec<_>>(),
+        [4, 4, 1, 5, 1]
+    );
+    assert_eq!(frames[0].1[3], 0);
+    assert_eq!(frames[4].1[3], 80);
+    finish(s, worker).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn scene_cancel_between_writes_and_uncertain_failure_stop_dependents() {
+    for uncertain in [false, true] {
+        let trace = Trace::new();
+        let mut steps = vec![connect(0), discover(0), write(0)];
+        if uncertain {
+            steps.push(Step(
+                Phase::Write,
+                ms(1),
+                Err(OperationError::Transport(Phase::Write)),
+            ));
+        }
+        steps.push(close());
+        let (s, worker) = start(&trace, device("A"), layout(), steps);
+        let mut look = Look {
+            power: Some(true),
+            ..Default::default()
+        };
+        look.adjust(brightness(40));
+        look.adjust(rgb(1));
+        let result = s.try_scene(op(1), look, end()).unwrap();
+        if !uncertain {
+            wait(&s, SessionState::Ready).await;
+            sleep(ms(1)).await;
+            s.cancel(op(1));
+        }
+        let result = result.await.unwrap();
+        assert_eq!(result.last_completed, Some(Command::Power(true)));
+        if uncertain {
+            assert_eq!(
+                result.outcome,
+                Outcome::Unknown(OperationError::Transport(Phase::Write))
+            );
+        } else {
+            assert_eq!(
+                result.outcome,
+                Outcome::PartiallySent(OperationError::Interrupted)
+            );
+        }
+        assert_eq!(writes(&trace).len(), if uncertain { 2 } else { 1 });
+        finish(s, worker).await;
+    }
+}

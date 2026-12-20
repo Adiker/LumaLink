@@ -23,18 +23,19 @@
 - Windows używa `%LOCALAPPDATA%\LumaLink\config.json`.
 
 Plik zawiera nazwy i identyfikatory Bluetooth. Usuń je przed udostępnieniem
-pliku. [Serde](../src/config.rs) zapisuje wersję 3, ustawienia widoku,
-rekordy urządzeń i [grupy](groups.md). Trwały identyfikator ma postać UUID v4. Wskazówka
+pliku. [Serde](../src/config.rs) zapisuje wersję 4, ustawienia widoku,
+rekordy urządzeń, [grupy](groups.md) i [sceny lokalne](scenes.md). Trwały identyfikator ma postać UUID v4. Wskazówka
 profilu nie zastępuje rozpoznania z bieżącego skanu ani kontroli GATT.
 Stan sesji, wyniki skanów, kolejki i poziomy suwaków pozostają w pamięci.
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "config": {
     "settings": { "theme": "system", "selected": null },
     "devices": [],
-    "groups": []
+    "groups": [],
+    "scenes": []
   }
 }
 ```
@@ -43,7 +44,9 @@ Wcześniejsze etapy nie tworzyły pliku. Wejściowy format migracji v1 zawiera
 pola `version` i `devices` na głównym poziomie. Migracja dodaje domyślne
 ustawienia i zachowuje oryginalne bajty w `config.v1.bak`. Migracja z v2
 zachowuje ustawienia i urządzenia oraz tworzy kopię `config.v2.bak`.
-Oba formaty otrzymują pustą listę grup. Istniejąca kopia o innej zawartości
+Oba formaty otrzymują pustą listę grup. Migracja z v3 zachowuje także
+grupy i zapisuje oryginał w `config.v3.bak`. Każda migracja do v4 dodaje
+pustą listę scen. Istniejąca kopia o innej zawartości
 blokuje migrację. Uszkodzony dokument, nieobsługiwana wersja lub błędne
 dane włączają tryb tylko do odczytu. Po naprawie pliku uruchom program ponownie.
 

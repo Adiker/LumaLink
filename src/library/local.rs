@@ -1,0 +1,602 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+use crate::{
+    DeviceRow, Request, SceneAction,
+    scenes::{self, Play},
+};
+use lumalink::model::{
+    Command, Driver, EffectKey, EffectKind, EndpointId, Look, Mode, Outcome, Output, Percent, Rgb,
+    Scene, SceneId, WhiteMix,
+};
+use std::collections::HashSet;
+use tokio::sync::mpsc as channel;
+
+#[derive(Default)]
+pub(super) struct Editor {
+    draft: Vec<(EndpointId, Look)>,
+    editing: Option<SceneId>,
+    playing: String,
+    plays: Vec<Play>,
+    selected: HashSet<DeviceId>,
+}
+
+fn alias(data: &Config, id: DeviceId) -> String {
+    data.devices.iter().find(|d| d.id() == id).map_or_else(
+        || "Brak urządzenia".into(),
+        |d| {
+            format!(
+                "{} · {}",
+                d.alias,
+                d.binding
+                    .as_ref()
+                    .map_or("bez powiązania", |b| b.peripheral.as_str())
+            )
+        },
+    )
+}
+fn hex(c: Rgb) -> String {
+    format!("#{:02X}{:02X}{:02X}", c.red, c.green, c.blue)
+}
+fn describe_command(cmd: Command) -> String {
+    match cmd {
+        Command::Power(on) => {
+            if on {
+                "włącz".into()
+            } else {
+                "wyłącz".into()
+            }
+        }
+        Command::Brightness(b) => format!("jasność {}%", b.value()),
+        Command::Mode(Mode::Rgb(c)) => hex(c),
+        Command::Mode(Mode::White(w)) => format!("biel {}%", w.value()),
+        Command::Mode(Mode::Ct(m)) => format!("ciepła {}%", m.warm.value()),
+        Command::Mode(Mode::Effect { key, speed }) => {
+            let kind = match key.kind {
+                EffectKind::Effect => "efekt",
+                EffectKind::Sound => "EQ",
+                EffectKind::HardwareScene => "scena sprzętowa",
+            };
+            format!(
+                "{:?} {kind} #{}{}",
+                key.catalog,
+                key.id,
+                speed.map_or_else(String::new, |s| format!(" · szybkość {}%", s.value()))
+            )
+        }
+        Command::Speed(s) => format!("szybkość {}%", s.value()),
+        _ => String::new(),
+    }
+}
+
+fn description(look: Look) -> String {
+    let parts = look
+        .commands()
+        .into_iter()
+        .map(describe_command)
+        .collect::<Vec<_>>();
+    if parts.is_empty() {
+        "ustaw wartości".into()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+// A scene contains at most one command for each parameter. The last confirmed
+// frame therefore identifies the complete prefix, including effect speed.
+fn report_detail(progress: scenes::Progress) -> String {
+    let status = scenes::status(progress.outcome);
+    if !matches!(
+        progress.outcome,
+        Some(Outcome::Unknown(_) | Outcome::PartiallySent(_))
+    ) {
+        return format!("{} · {status}", description(progress.look));
+    }
+    let mut steps = Vec::new();
+    for cmd in progress.look.commands() {
+        if let Command::Mode(Mode::Effect {
+            key,
+            speed: Some(speed),
+        }) = cmd
+        {
+            steps.push(Command::Speed(speed));
+            steps.push(Command::Mode(Mode::Effect { key, speed: None }));
+        } else {
+            steps.push(cmd);
+        }
+    }
+    let done = progress
+        .last
+        .and_then(|last| steps.iter().position(|c| *c == last))
+        .map_or(0, |i| i + 1);
+    let mut details = vec![status];
+    if done > 0 {
+        let sent = steps[..done]
+            .iter()
+            .copied()
+            .map(describe_command)
+            .collect::<Vec<_>>()
+            .join(", ");
+        details.push(format!("Ukończono {sent}"));
+    }
+    let mut next = done;
+    if matches!(progress.outcome, Some(Outcome::Unknown(_)))
+        && let Some(cmd) = steps.get(next)
+    {
+        details.push(format!("Niepewny zapis — {}", describe_command(*cmd)));
+        next += 1;
+    }
+    if next < steps.len() {
+        let rest = steps[next..]
+            .iter()
+            .copied()
+            .map(describe_command)
+            .collect::<Vec<_>>()
+            .join(", ");
+        details.push(format!("Nie wysłano — {rest}"));
+    }
+    details.join(" · ")
+}
+
+fn pct(value: &str) -> io::Result<Percent> {
+    value
+        .trim()
+        .parse::<i32>()
+        .ok()
+        .and_then(|v| Percent::try_from(v).ok())
+        .ok_or_else(|| io::Error::other("Podaj liczbę całkowitą od 0 do 100."))
+}
+fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<Look> {
+    let mut look = Look {
+        power: match ui.get_local_power() {
+            1 => Some(true),
+            2 => Some(false),
+            _ => None,
+        },
+        ..Default::default()
+    };
+    if look.power == Some(false) {
+        return Ok(look);
+    }
+    let brightness = ui.get_local_brightness();
+    if !brightness.trim().is_empty() {
+        look.brightness = Some(pct(&brightness)?);
+    }
+    let v = ui.get_local_value();
+    look.mode = match ui.get_local_mode() {
+        0 => None,
+        1 => {
+            let c = crate::panel::parse_hex(&v)
+                .ok_or_else(|| io::Error::other("Podaj kolor w formacie #RRGGBB."))?;
+            Some(Mode::Rgb(Rgb {
+                red: c.red(),
+                green: c.green(),
+                blue: c.blue(),
+            }))
+        }
+        2 => Some(Mode::White(pct(&v)?)),
+        3 => Some(Mode::Ct(WhiteMix { warm: pct(&v)? })),
+        i => {
+            let catalog = groups::common([target])
+                .effects
+                .ok_or_else(|| io::Error::other("Brak katalogu efektów."))?;
+            let key = EffectKey {
+                driver: Driver::Fff0,
+                catalog,
+                kind: match i {
+                    4 => EffectKind::Effect,
+                    5 => EffectKind::HardwareScene,
+                    _ => EffectKind::Sound,
+                },
+                id: v
+                    .trim()
+                    .parse()
+                    .map_err(|_| io::Error::other("Podaj numer z katalogu."))?,
+            };
+            let speed = ui.get_local_speed();
+            Some(Mode::Effect {
+                key,
+                speed: if speed.trim().is_empty() {
+                    None
+                } else {
+                    Some(pct(&speed)?)
+                },
+            })
+        }
+    };
+    let cmds = look.commands();
+    let encoder = data
+        .devices
+        .iter()
+        .find(|d| d.id() == target.id)
+        .and_then(|d| d.last_ble_name.as_deref())
+        .and_then(fff0::Encoder::new);
+    if cmds.is_empty()
+        || cmds.into_iter().any(|cmd| {
+            !groups::permits(&[target], cmd)
+                || encoder
+                    .as_ref()
+                    .is_none_or(|e| e.encode(Output::Main, cmd).is_err())
+        })
+    {
+        return Err(io::Error::other(
+            "Wybierz co najmniej jedno ustawienie zgodne z profilem i katalogiem urządzenia.",
+        ));
+    }
+    Ok(look)
+}
+
+impl Editor {
+    pub(super) fn load(&mut self, ui: &MainWindow, data: &Config, i: usize) {
+        ui.set_deleting(false);
+        ui.set_local_scenes(model(
+            data.scenes
+                .iter()
+                .map(|s| format!("{} · {}", s.name, s.entries().len())),
+        ));
+        let current = data.scenes.get(i);
+        ui.set_local_index(current.map_or(-1, |_| i as i32));
+        self.editing = current.map(|s| s.id);
+        self.draft = current.map_or_else(Vec::new, |s| s.entries().to_vec());
+        ui.set_scene_name(current.map_or_else(Default::default, |s| s.name.clone().into()));
+        self.preview(ui, data);
+        self.edit(ui, 0);
+    }
+    pub(super) fn preview(&self, ui: &MainWindow, data: &Config) {
+        let colors = self
+            .draft
+            .iter()
+            .map(|(_, l)| match l.mode {
+                Some(Mode::Rgb(c)) if l.power != Some(false) => {
+                    slint::Color::from_rgb_u8(c.red, c.green, c.blue)
+                }
+                _ => slint::Color::default(),
+            })
+            .collect::<Vec<_>>();
+        ui.set_preview_colors(ModelRc::from(colors.as_slice()));
+        ui.set_preview(model(self.draft.iter().map(|(e, look)| {
+            format!("{}  —  {}", alias(data, e.device), description(*look))
+        })));
+    }
+    fn edit(&self, ui: &MainWindow, i: usize) {
+        let Some((_, look)) = self.draft.get(i) else {
+            ui.set_edit_index(-1);
+            return;
+        };
+        ui.set_edit_index(i as i32);
+        ui.set_local_power(match look.power {
+            Some(true) => 1,
+            Some(false) => 2,
+            None => 0,
+        });
+        ui.set_local_brightness(
+            look.brightness
+                .map_or_else(String::new, |v| v.value().to_string())
+                .into(),
+        );
+        ui.set_local_speed("".into());
+        let (mode, value) = match look.mode {
+            None => (0, String::new()),
+            Some(Mode::Rgb(c)) => (1, hex(c)),
+            Some(Mode::White(v)) => (2, v.value().to_string()),
+            Some(Mode::Ct(m)) => (3, m.warm.value().to_string()),
+            Some(Mode::Effect { key, speed }) => {
+                ui.set_local_speed(
+                    speed
+                        .map_or_else(String::new, |v| v.value().to_string())
+                        .into(),
+                );
+                (
+                    match key.kind {
+                        EffectKind::Effect => 4,
+                        EffectKind::HardwareScene => 5,
+                        EffectKind::Sound => 6,
+                    },
+                    key.id.to_string(),
+                )
+            }
+        };
+        ui.set_local_mode(mode);
+        ui.set_local_value(value.into());
+    }
+    pub(super) fn results(&self, ui: &MainWindow, data: &Config) {
+        let mut sent = 0;
+        let mut pending = 0;
+        let rows: Vec<_> = self
+            .plays
+            .iter()
+            .map(|p| {
+                let progress = p.progress();
+                if progress.outcome == Some(Outcome::Sent) {
+                    sent += 1;
+                }
+                if progress.outcome.is_none() {
+                    pending += 1;
+                }
+                DeviceRow {
+                    label: alias(data, p.id).into(),
+                    detail: report_detail(progress).into(),
+                    available: progress
+                        .outcome
+                        .is_some_and(|o| !matches!(o, Outcome::Sent | Outcome::Superseded)),
+                    selected: self.selected.contains(&p.id),
+                }
+            })
+            .collect();
+        ui.set_result_title(
+            format!(
+                "{} · wysłano {sent}/{} · oczekuje {pending}",
+                self.playing,
+                rows.len()
+            )
+            .into(),
+        );
+        ui.set_results(ModelRc::from(rows.as_slice()));
+        ui.set_scene_pending(pending > 0);
+        ui.set_retry_enabled(!self.selected.is_empty());
+    }
+}
+
+impl Library {
+    fn scene(
+        &mut self,
+        ui: &MainWindow,
+        action: SceneAction,
+        i: usize,
+        tx: &channel::WeakSender<Request>,
+    ) -> io::Result<()> {
+        use SceneAction::*;
+        ui.set_scene_note("".into());
+        if action != Retry {
+            ui.set_confirm_retry(false);
+        }
+        let editor = &mut self.editor;
+        match action {
+            Clear => editor.load(ui, &self.data, usize::MAX),
+            Load => editor.load(ui, &self.data, i),
+            Edit => editor.edit(ui, i),
+            Remove => {
+                if i < editor.draft.len() {
+                    editor.draft.remove(i);
+                    editor.edit(ui, 0);
+                }
+            }
+            Add | Selection => {
+                let ids = if action == Selection {
+                    self.selection.ids.clone()
+                } else {
+                    self.data
+                        .devices
+                        .get(i)
+                        .map(|d| vec![d.id()])
+                        .unwrap_or_default()
+                };
+                if ids
+                    .iter()
+                    .any(|id| !self.data.devices.iter().any(|d| d.id() == *id))
+                {
+                    return Err(io::Error::other(
+                        "Najpierw zapamiętaj urządzenia lub zapisz grupę.",
+                    ));
+                }
+                for id in ids {
+                    let index = editor
+                        .draft
+                        .iter()
+                        .position(|(e, _)| e.device == id)
+                        .unwrap_or_else(|| {
+                            let mut look = Look::default();
+                            if let Some(report) = self.reports.iter().find(|r| r.id == id) {
+                                for cmd in report.values.0.iter().flatten() {
+                                    look.adjust(*cmd);
+                                }
+                            }
+                            editor.draft.push((
+                                EndpointId {
+                                    device: id,
+                                    output: Output::Main,
+                                },
+                                look,
+                            ));
+                            editor.draft.len() - 1
+                        });
+                    editor.edit(ui, index);
+                }
+            }
+            Set | Save | Delete | Copy => {
+                if ui.get_read_only() {
+                    return Err(io::Error::other("Konfiguracja tylko do odczytu."));
+                }
+                if matches!(action, Set | Save)
+                    && let Some((e, look)) = editor.draft.get_mut(ui.get_edit_index() as usize)
+                {
+                    let row = self.rows.iter().find(|r| r.id == e.device).ok_or_else(|| {
+                        io::Error::other("Usuń brakujący cel lub napraw powiązanie.")
+                    })?;
+                    *look = read(ui, row, &self.data)?;
+                }
+                if action == Set {
+                    editor.preview(ui, &self.data);
+                    return Ok(());
+                }
+                let mut next = self.data.clone();
+                let index = match action {
+                    Delete => {
+                        if i >= next.scenes.len() {
+                            return Ok(());
+                        }
+                        next.scenes.remove(i);
+                        0
+                    }
+                    Copy => {
+                        let Some(mut scene) = next.scenes.get(i).cloned() else {
+                            return Ok(());
+                        };
+                        scene.id = SceneId(config::fresh_id().0);
+                        let base = scene.name.chars().take(48).collect::<String>();
+                        let mut n = 1;
+                        loop {
+                            scene.name = format!("{base} · kopia {n}");
+                            if !next
+                                .scenes
+                                .iter()
+                                .any(|s| s.name.to_lowercase() == scene.name.to_lowercase())
+                            {
+                                break;
+                            }
+                            n += 1;
+                        }
+                        next.scenes.push(scene);
+                        next.scenes.len() - 1
+                    }
+                    _ => {
+                        let id = editor
+                            .editing
+                            .unwrap_or_else(|| SceneId(config::fresh_id().0));
+                        let scene =
+                            Scene::new(id, ui.get_scene_name().trim().into(), editor.draft.clone())
+                                .map_err(|_| io::Error::other("Powtórzony cel."))?;
+                        if let Some(idx) = next.scenes.iter().position(|s| s.id == id) {
+                            next.scenes[idx] = scene;
+                            idx
+                        } else {
+                            next.scenes.push(scene);
+                            next.scenes.len() - 1
+                        }
+                    }
+                };
+                next.validate()?;
+                self.data = next;
+                editor.load(ui, &self.data, index);
+                self.save(ui);
+                return Ok(());
+            }
+            Toggle => {
+                if let Some(p) = editor.plays.get(i)
+                    && p.retry().is_some()
+                    && !editor.selected.remove(&p.id)
+                {
+                    editor.selected.insert(p.id);
+                }
+            }
+            Cancel => {
+                tx.upgrade()
+                    .ok_or_else(|| io::Error::other("Brak wątku BLE."))?
+                    .try_send(Request::Cancel(editor.plays.clone()))
+                    .map_err(|_| io::Error::other("Nie udało się anulować sceny."))?;
+            }
+            Play | Retry => {
+                if ui.get_scanning() || ui.get_closing() {
+                    return Ok(());
+                }
+                let mut next;
+                let title;
+                if action == Play {
+                    let Some(scene) = self.data.scenes.get(i) else {
+                        return Ok(());
+                    };
+                    next = scenes::prepare(&self.data, &self.rows, scene);
+                    title = scene.name.clone();
+                } else {
+                    next = editor.plays.clone();
+                    title = editor.playing.clone();
+                    if !ui.get_confirm_retry()
+                        && next.iter().any(|p| {
+                            editor.selected.contains(&p.id)
+                                && matches!(p.progress().outcome, Some(Outcome::Unknown(_)))
+                        })
+                    {
+                        ui.set_confirm_retry(true);
+                        return Ok(());
+                    }
+                    for p in &mut next {
+                        if editor.selected.contains(&p.id)
+                            && let Some(mut retry) = p.retry()
+                        {
+                            retry.target = self.rows.iter().find(|r| r.id == p.id).cloned();
+                            retry.binding = self
+                                .data
+                                .devices
+                                .iter()
+                                .find(|r| r.id() == p.id)
+                                .and_then(|r| r.binding.clone());
+                            *p = retry;
+                        }
+                    }
+                }
+                let batch: Vec<_> = next
+                    .iter()
+                    .filter(|p| {
+                        action == Play
+                            || editor.selected.contains(&p.id) && p.progress().outcome.is_none()
+                    })
+                    .cloned()
+                    .collect();
+                if batch.is_empty() {
+                    return Ok(());
+                }
+                tx.upgrade()
+                    .ok_or_else(|| io::Error::other("Brak wątku BLE."))?
+                    .try_send(Request::Apply(batch))
+                    .map_err(|_| io::Error::other("Nie udało się dodać sceny do kolejki."))?;
+                ui.set_idle(false);
+                editor.selected.clear();
+                editor.plays = next;
+                editor.playing = title;
+                ui.set_confirm_retry(false);
+                {
+                    ui.set_multi(true);
+                    self.selection = Default::default();
+                    self.selection.add(editor.plays.iter().map(|p| p.id));
+                    self.render_selection(ui);
+                }
+                self.editor.results(ui, &self.data);
+                return Ok(());
+            }
+        }
+        editor.preview(ui, &self.data);
+        editor.results(ui, &self.data);
+        Ok(())
+    }
+}
+
+pub fn bind_scenes(ui: &MainWindow, tx: &channel::Sender<Request>, library: Shared) {
+    let weak = ui.as_weak();
+    let sender = tx.downgrade();
+    ui.on_scene_action(move |action, index| {
+        let ui = weak.unwrap();
+        if let Err(e) = library
+            .lock()
+            .unwrap()
+            .scene(&ui, action, index as usize, &sender)
+        {
+            ui.set_scene_note(e.to_string().into());
+        }
+    });
+}
+
+#[test]
+fn report_separates_completed_uncertain_and_unsent_steps() {
+    use lumalink::model::{Catalog, OperationError, Phase};
+    let mut look = Look {
+        power: Some(true),
+        brightness: Some(Percent::FULL),
+        mode: None,
+    };
+    look.adjust(groups::tests::effect(Catalog::Melk, EffectKind::Effect));
+    look.adjust(Command::Speed(Percent::ZERO));
+    let mut progress = scenes::Progress {
+        look,
+        last: Some(Command::Brightness(Percent::FULL)),
+        outcome: Some(Outcome::Unknown(OperationError::Timeout(Phase::Write))),
+    };
+    let text = report_detail(progress);
+    assert!(text.contains("Ukończono włącz, jasność 100%"));
+    assert!(text.contains("Niepewny zapis — szybkość 0%"));
+    assert!(text.contains("Nie wysłano — Melk efekt #135"));
+    progress.outcome = Some(Outcome::PartiallySent(OperationError::Interrupted));
+    let text = report_detail(progress);
+    assert!(text.contains("Częściowo wysłano"));
+    assert!(text.contains("Nie wysłano — szybkość 0%, Melk efekt #135"));
+    assert!(!text.contains("Niepewny"));
+}

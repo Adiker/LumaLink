@@ -69,6 +69,9 @@ impl Core {
         self.status.generation == g && self.status.state != SessionState::Offline
     }
     fn begin(&mut self) -> Result<()> {
+        if self.closed {
+            return Err(OperationError::Disconnected);
+        }
         if self.status.draining {
             return Err(OperationError::Busy);
         }
@@ -237,7 +240,7 @@ impl Session {
         command: Command,
         deadline: Instant,
     ) -> Result<Receipt> {
-        self.enqueue(id, &[command], deadline, false)
+        self.enqueue(id, &[command], deadline, false, None)
     }
 
     /// The entire batch is validated before its first write. Even a single
@@ -248,7 +251,16 @@ impl Session {
         commands: &[Command],
         deadline: Instant,
     ) -> Result<Receipt> {
-        self.enqueue(id, commands, deadline, true)
+        self.enqueue(id, commands, deadline, true, None)
+    }
+
+    /// One replaceable batch until its first write. An active batch stays intact.
+    pub fn try_scene(&self, id: OperationId, look: Look, deadline: Instant) -> Result<Receipt> {
+        self.enqueue(id, &look.commands(), deadline, true, Some(look))
+    }
+
+    pub fn adjust_pending_scene(&self, command: Command) -> Option<(OperationId, Look)> {
+        self.shared.lock().pending.adjust_scene(command)
     }
 
     fn enqueue(
@@ -257,6 +269,7 @@ impl Session {
         commands: &[Command],
         deadline: Instant,
         batch: bool,
+        scene: Option<Look>,
     ) -> Result<Receipt> {
         if commands.is_empty() || commands.len() > MAX_BATCH {
             return Err(OperationError::InvalidBatch);
@@ -286,6 +299,7 @@ impl Session {
                 deadline,
                 commands: commands.to_vec(),
                 batch,
+                scene,
                 reply,
             },
             MAX_PENDING,
@@ -307,6 +321,12 @@ impl Session {
         self.shared.wake.notify_one();
     }
 
+    /// Permanently shut down the worker even if other handles are still held.
+    pub fn close(&self) {
+        self.shared.lock().closed = true;
+        self.disconnect();
+    }
+
     pub fn disconnect(&self) {
         let mut c = self.shared.lock();
         c.manual_stop = true;
@@ -326,8 +346,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.shared.lock().closed = true;
-        self.disconnect();
+        self.close();
     }
 }
 

@@ -2,6 +2,7 @@
 import { CheckBox, Button, ComboBox, LineEdit, TextEdit, ScrollView, Palette, Slider } from "std-widgets.slint";
 
 export struct DeviceRow { label: string, selected: bool, available: bool, detail: string }
+export enum SceneAction { clear, load, add, selection, edit, set, remove, save, copy, delete, play, toggle, retry, cancel }
 export enum GroupAction { load, add, clear, create, update, delete }
 export enum Adjustment { white, ct, speed, effect, mic, sensitivity, eq }
 
@@ -75,8 +76,27 @@ export component MainWindow inherits Window {
     in property <bool> can-join;
     in-out property <int> group-index;
     in-out property <string> group-name;
-    private property <bool> deleting;
-    private property <bool> live: root.ready && (!root.multi || root.target-count > 0);
+    in-out property <bool> deleting;
+    private property <bool> live: (root.ready || root.scene-pending) && !root.closing && (!root.multi || root.target-count > 0);
+    callback scene-action(SceneAction,int);
+    in property <[string]> local-scenes;
+    in property <[string]> preview;
+    in property <[color]> preview-colors;
+    in property <[DeviceRow]> results;
+    in property <string> result-title;
+    in property <string> scene-note;
+    in property <bool> scene-pending;
+    in property <bool> retry-enabled;
+    in property <bool> confirm-retry;
+    in property <int> edit-index: -1;
+    in-out property <int> local-index;
+    in-out property <int> local-device;
+    in-out property <string> scene-name;
+    in-out property <int> local-power;
+    in-out property <int> local-mode;
+    in-out property <string> local-brightness;
+    in-out property <string> local-value;
+    in-out property <string> local-speed;
     callback toggle-multi();
     callback pick-target(int,bool,bool);
     callback group-action(GroupAction);
@@ -270,6 +290,77 @@ export component MainWindow inherits Window {
                         Rectangle { width: 9px; height: 9px; border-radius: 5px;
                             background: root.ready ? #10b981 : root.idle ? #93969f : #eba531; }
                         Text { text: root.status; color: Palette.foreground; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
+                    if root.page == 4: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Sceny lokalne"; font-size: 20px; font-weight: 700; color: Palette.foreground; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ComboBox { accessible-label: "Zapisane sceny"; horizontal-stretch: 1;
+                                model: root.local-scenes; current-index <=> root.local-index;
+                                enabled: root.local-scenes.length > 0;
+                                selected(value) => {root.deleting=false;root.scene-action(SceneAction.load,root.local-index);}
+                            }
+                            Button { text: "Uruchom zapisaną"; primary: true; enabled: root.local-index >= 0 && root.local-scenes.length > 0 && !root.scanning && !root.closing; clicked => {root.scene-action(SceneAction.play,root.local-index);} }
+                            Button { text: "Nowa"; clicked => {root.scene-action(SceneAction.clear,0);} }
+                        }
+                        if root.results.length > 0: VerticalLayout {
+                            spacing: 6px;
+                            Text {text:root.result-title;color:Palette.foreground;font-weight:700;wrap:word-wrap;}
+                            for report[i] in root.results: HorizontalLayout {
+                                spacing: 8px;
+                                CheckBox { checked: report.selected; enabled:report.available; accessible-label: "Ponów " + report.label; toggled => {root.scene-action(SceneAction.toggle,i);} }
+                                Text {text:report.label + " · " + report.detail; color:Palette.foreground;wrap:word-wrap;horizontal-stretch:1;}
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                if root.scene-pending: Button { text:"Anuluj scenę"; clicked => {root.scene-action(SceneAction.cancel,0);} }
+                                Button { text:root.confirm-retry ? "Potwierdź ponowienie" : "Ponów zaznaczone"; enabled: root.retry-enabled && !root.scanning && !root.closing; clicked => {root.scene-action(SceneAction.retry,0);} }
+                            }
+                        }
+                        Text {text:"Ustawienia sceny";font-size:17px;font-weight:700;color:Palette.foreground;}
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit {text <=> root.scene-name; placeholder-text:"Nazwa sceny";accessible-label:"Nazwa sceny";}
+                            Button {text:"Zapisz"; enabled: !root.read-only && root.preview.length > 0; clicked => {root.scene-action(SceneAction.save,0);} }
+                            Button {text:"Duplikuj";enabled: !root.read-only && root.local-index >= 0 && root.local-scenes.length > 0; clicked => {root.scene-action(SceneAction.copy,root.local-index);} }
+                            Button {text:root.deleting ? "Potwierdź usunięcie" : "Usuń scenę";enabled: !root.read-only && root.local-index >= 0 && root.local-scenes.length > 0; clicked => {
+                                if root.deleting {root.scene-action(SceneAction.delete,root.local-index);root.deleting=false;} else {root.deleting=true;}
+                            }}
+                        }
+                        Text {text:"Dodaj zapisane urządzenie lub wybór z zakładki Grupy. Puste pola pozostaną bez zmian.";wrap:word-wrap;color:Palette.foreground;}
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ComboBox {accessible-label:"Urządzenie sceny"; horizontal-stretch:1;model:root.saved;current-index <=> root.local-device;enabled:root.saved.length>0;}
+                            Button {text:"Dodaj cel";enabled:root.saved.length>0;clicked => {root.scene-action(SceneAction.add,root.local-device);} }
+                            Button {text:"Dodaj wybór";enabled:root.target-count>0;clicked => {root.scene-action(SceneAction.selection,0);} }
+                        }
+                        for line[i] in root.preview: HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {width:14px;height:14px;border-radius:7px;background:root.preview-colors[i];border-color:#80808088;border-width:1px;}
+                            Text {text:line;wrap:word-wrap;color:Palette.foreground;horizontal-stretch:1;}
+                            Button {text:"Edytuj";primary:root.edit-index==i;clicked => {root.scene-action(SceneAction.edit,i);} }
+                            Button {text:"Usuń cel";clicked => {root.scene-action(SceneAction.remove,i);} }
+                        }
+                        if root.edit-index >= 0: VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ComboBox {accessible-label:"Zasilanie sceny"; model:["Bez zmiany zasilania","Włącz","Wyłącz"];current-index <=> root.local-power;}
+                                Text {text:"Jasność %";color:Palette.foreground;vertical-alignment:center;}
+                                LineEdit {accessible-label:"Jasność sceny";placeholder-text:"Jasność 0–100%";text <=> root.local-brightness;enabled:root.local-power!=2;}
+                                ComboBox {accessible-label:"Tryb sceny";model:["Bez zmiany trybu","RGB","Biel","CT","Efekt","Scena MELK","EQ"];current-index <=> root.local-mode;enabled:root.local-power!=2;}
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if root.local-mode>0 && root.local-power!=2: Text {text:root.local-mode==1?"HEX":root.local-mode==2?"Biel %":root.local-mode==3?"Ciepła %":"ID";color:Palette.foreground;vertical-alignment:center;}
+                                if root.local-mode>0 && root.local-power!=2: LineEdit { accessible-label:"Wartość trybu";text <=> root.local-value;placeholder-text:root.local-mode==1 ? "#RRGGBB" : root.local-mode==2 ? "Biel 0–100%" : root.local-mode==3 ? "Ciepła 0–100%" : "ID z katalogu urządzenia"; }
+                                if root.local-mode>=4 && root.local-power!=2: Text {text:"Szybkość %";color:Palette.foreground;vertical-alignment:center;}
+                                if root.local-mode>=4 && root.local-power!=2: LineEdit {accessible-label:"Szybkość sceny";text <=> root.local-speed;placeholder-text:"Szybkość 0–100%";}
+                                Button {text:"Zastosuj do celu";clicked => {root.scene-action(SceneAction.set,root.edit-index);} }
+                            }
+                        }
+                        Text {text:root.scene-note;wrap:word-wrap;color:Palette.foreground;}
                     }
                     if root.multi && root.page == 3: VerticalLayout {
                         spacing: 10px;
@@ -565,6 +656,7 @@ export component MainWindow inherits Window {
             if root.probe: Rectangle { vertical-stretch: 1; }
             HorizontalLayout {
                 spacing: 8px;
+                if !root.probe: Button { text: root.page == 4 ? "Sterowanie" : "Sceny"; primary:root.page==4;clicked => {root.manage=false;root.page=root.page==4?0:4;} }
                 if !root.probe: Button { text: "Diagnostyka"; primary: root.page == 1; clicked => {root.manage=false; root.page=root.page==1?0:1;} }
                 if !root.probe: Button { text: "Licencje i kod źródłowy"; primary: root.page == 2; clicked => {root.manage=false;root.page=root.page==2?0:2;} }
                 if root.probe || (root.width > 950px && !root.save-error): Text { text: root.probe ? "Slint   /   Fluent" : "fff0  ·  eksperymentalny     /     " + root.renderer; color: Palette.foreground; opacity: 0.72; }

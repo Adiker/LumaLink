@@ -17,8 +17,9 @@ pub struct DeviceId(#[serde(with = "uuid_text")] pub NonZeroU128);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct GroupId(#[serde(with = "uuid_text")] pub NonZeroU128);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SceneId(pub NonZeroU128);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneId(#[serde(with = "uuid_text")] pub NonZeroU128);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OperationId(pub u64);
@@ -102,8 +103,18 @@ pub struct Candidate {
     pub source: Observation,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(try_from = "u8")]
 pub struct Percent(u8);
+
+impl TryFrom<u8> for Percent {
+    type Error = &'static str;
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::try_from(i32::from(value)).map_err(|_| "percentage outside 0..100")
+    }
+}
 
 impl Percent {
     pub const ZERO: Self = Self(0);
@@ -125,7 +136,8 @@ impl TryFrom<i32> for Percent {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rgb {
     pub red: u8,
     pub green: u8,
@@ -146,7 +158,8 @@ impl TryFrom<[i32; 3]> for Rgb {
 }
 
 /// A relative mix, independent of overall brightness and Kelvin calibration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WhiteMix {
     pub warm: Percent,
 }
@@ -170,20 +183,23 @@ pub struct ProfileKey {
     pub variant: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Catalog {
     Melk,
     Lotus,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum EffectKind {
     Effect,
     HardwareScene,
     Sound,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EffectKey {
     pub driver: Driver,
     pub catalog: Catalog,
@@ -192,7 +208,8 @@ pub struct EffectKey {
 }
 
 /// A single output cannot be in two modes at once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Mode {
     Rgb(Rgb),
     White(Percent),
@@ -211,7 +228,8 @@ pub enum Mode {
 /// let ct = Mode::Ct(WhiteMix { warm: Percent::ZERO });
 /// let look = Look { mode: Some((white, ct)), ..Look::default() };
 /// ```
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Look {
     pub power: Option<bool>,
     pub brightness: Option<Percent>,
@@ -374,11 +392,48 @@ impl Group {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scene {
     pub id: SceneId,
     pub name: String,
     entries: Vec<(EndpointId, Look)>,
+}
+
+impl Look {
+    /// Build a single ordered batch. The fff0 encoder emits speed before the effect.
+    pub fn commands(self) -> Vec<Command> {
+        if self.power == Some(false) {
+            return vec![Command::Power(false)];
+        }
+        self.power
+            .map(Command::Power)
+            .into_iter()
+            .chain(self.brightness.map(Command::Brightness))
+            .chain(self.mode.map(Command::Mode))
+            .collect()
+    }
+    pub fn adjust(&mut self, command: Command) -> bool {
+        match command {
+            Command::Power(false) => {
+                *self = Self {
+                    power: Some(false),
+                    ..Self::default()
+                }
+            }
+            Command::Power(true) => self.power = Some(true),
+            Command::Brightness(b) if self.power != Some(false) => self.brightness = Some(b),
+            Command::Mode(m) if self.power != Some(false) => self.mode = Some(m),
+            Command::Speed(value) => {
+                let Some(Mode::Effect { ref mut speed, .. }) = self.mode else {
+                    return false;
+                };
+                *speed = Some(value);
+            }
+            _ => return false,
+        }
+        true
+    }
 }
 
 impl Scene {

@@ -9,6 +9,7 @@ pub(super) struct Job {
     pub deadline: Instant,
     pub commands: Vec<Command>,
     pub batch: bool,
+    pub scene: Option<Look>,
     pub reply: oneshot::Sender<OperationResult>,
 }
 
@@ -61,7 +62,24 @@ impl Queue {
         None
     }
 
-    pub fn push(&mut self, job: Job, limit: usize) -> Result<(), OperationError> {
+    pub fn adjust_scene(&mut self, command: Command) -> Option<(OperationId, Look)> {
+        let job = self.0.back_mut()?;
+        let look = job.scene.as_mut()?;
+        if !look.adjust(command) {
+            return None;
+        }
+        job.commands = look.commands();
+        Some((job.result.operation, *look))
+    }
+
+    pub fn push(&mut self, mut job: Job, limit: usize) -> Result<(), OperationError> {
+        if job.scene.is_some()
+            && let Some(i) = self.0.iter().position(|old| old.scene.is_some())
+        {
+            let old = self.0.remove(i).unwrap();
+            job.deadline = job.deadline.min(old.deadline);
+            old.finish(Outcome::Superseded);
+        }
         if let Some(i) = self.replaceable(&job) {
             self.0.remove(i).unwrap().finish(Outcome::Superseded);
         } else if self.len() >= limit {

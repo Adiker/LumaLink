@@ -24,6 +24,8 @@ use tokio::{
 
 pub enum Request {
     Scan,
+    Apply(Vec<crate::scenes::Play>),
+    Cancel(Vec<crate::scenes::Play>),
     ConnectMany(Vec<Target>),
     Fanout(Vec<DeviceId>, Command),
     Connect(usize, DeviceId),
@@ -57,30 +59,37 @@ pub struct View {
 }
 
 pub trait Backend {
+    async fn locate(&self) -> Result<Vec<Candidate>> {
+        Err(Error::NeedsRebinding)
+    }
     type Device: Link + Send + 'static;
     async fn search(&mut self, cancel: impl Future<Output = ()>) -> Result<Vec<Candidate>>;
     async fn prepare(&self, c: &Candidate) -> Result<(Self::Device, impl Future<Output = ()>)>;
 }
 
 #[derive(Default)]
-pub struct Bluetooth(Option<BleAdapter>);
+pub struct Bluetooth(tokio::sync::OnceCell<BleAdapter>);
 
 impl Backend for Bluetooth {
     type Device = BleLink;
     async fn search(&mut self, cancel: impl Future<Output = ()>) -> Result<Vec<Candidate>> {
         tokio::pin!(cancel);
-        self.0 = None;
+        self.0.take();
         let radio = tokio::select! {
             biased;
             _ = &mut cancel => return Err(Error::Interrupted),
             r = timeout(Duration::from_secs(5), BleAdapter::open()) => r.map_err(|_|Error::Timeout(Phase::Scan))??,
         };
         let found = scan::collect(&mut radio.scanner()?, cancel).await?;
-        self.0 = Some(radio);
+        let _ = self.0.set(radio);
         Ok(found)
     }
+    async fn locate(&self) -> Result<Vec<Candidate>> {
+        let radio = self.0.get_or_try_init(BleAdapter::open).await?;
+        scan::collect(&mut radio.scanner()?, std::future::pending()).await
+    }
     async fn prepare(&self, c: &Candidate) -> Result<(BleLink, impl Future<Output = ()>)> {
-        let radio = self.0.as_ref().ok_or(Error::AdapterUnavailable)?;
+        let radio = self.0.get().ok_or(Error::AdapterUnavailable)?;
         let link = radio.link(&c.binding).await?;
         if link.is_connected().await? {
             return Err(Error::Busy);
@@ -127,6 +136,7 @@ pub fn label(c: &Candidate) -> String {
 }
 
 pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show: impl FnMut(View)) {
+    let mut stopped = std::collections::HashSet::new();
     let mut candidates = Arc::new(Vec::new());
     while let Some(request) = rx.recv().await {
         if rx.is_closed() {
@@ -168,24 +178,16 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
                     }
                 }
             }
-            Request::ConnectMany(targets) => {
-                parallel::run(&backend, targets, &mut rx, &mut show, candidates.clone()).await
-            }
-            Request::Connect(i, id) => {
-                let Some(c) = candidates.get(i) else { continue };
-                let mut update = |state, message| {
-                    show(View {
-                        reports: vec![],
-                        state,
-                        message,
-                        devices: candidates.clone(),
-                    })
-                };
-                update(State::Connecting, "Łączenie…".into());
-                match connected(&backend, c, id, &mut rx, &mut update).await {
-                    Ok(()) => "Rozłączono.".into(),
-                    Err(e) => explain(e),
-                }
+            Request::ConnectMany(_) | Request::Connect(..) | Request::Apply(_) => {
+                parallel::run(
+                    &backend,
+                    request,
+                    &mut rx,
+                    &mut show,
+                    candidates.clone(),
+                    &mut stopped,
+                )
+                .await
             }
             _ => continue,
         };
@@ -196,77 +198,6 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
             devices: candidates.clone(),
         });
     }
-}
-
-async fn connected(
-    backend: &impl Backend,
-    c: &Candidate,
-    device: DeviceId,
-    rx: &mut Receiver<Request>,
-    show: &mut impl FnMut(State, String),
-) -> Result<()> {
-    let (link, lost) = tokio::select! {
-        biased;
-        _ = rx.recv() => return Err(Error::Interrupted),
-        r = timeout(Duration::from_secs(5), backend.prepare(c)) => r.map_err(|_|Error::Timeout(Phase::Connect))??,
-    };
-    tokio::pin!(lost);
-    let (session, worker) = Session::spawn(device, c.clone(), link)?;
-    let mut changes = session.observe();
-    let generation = session.connect()?;
-    let mut receipts = FuturesUnordered::<lumalink::app::session::Receipt>::new();
-    let mut next = 0;
-    let result = loop {
-        tokio::select! {
-            biased;
-            _ = &mut lost => {
-                session.lost(generation);
-                break Err(Error::Disconnected);
-            }
-            status = changes.changed() => {
-                let Some(status) = status else { break Err(Error::Disconnected) };
-                match status.state {
-                    SessionState::Offline => break status.error.map_or(Ok(()), Err),
-                    SessionState::Discovering => show(State::Connecting, "Sprawdzanie usług GATT…".into()),
-                    SessionState::Ready => show(State::Ready, "Połączono. Nie wysłano poleceń.".into()),
-                    _ => {}
-                }
-            }
-            Some(receipt) = receipts.next(), if !receipts.is_empty() => {
-                let Ok(result) = receipt else { break Err(Error::Disconnected) };
-                if let Some(message) = describe(result) {
-                    show(State::Ready, message);
-                }
-            }
-            action = rx.recv() => {
-                let Some(Request::Send(cmd)) = action else { break Ok(()) };
-                if rx.is_closed() { break Ok(()); }
-                if session.status().state != SessionState::Ready { continue; }
-                next += 1;
-                match session.try_send(OperationId(next), cmd, Instant::now() + Duration::from_secs(6)) {
-                    Ok(receipt) => receipts.push(receipt),
-                    Err(e) => show(State::Ready, explain(e)),
-                }
-            }
-        }
-    };
-    show(State::Closing, "Rozłączanie…".into());
-    session.disconnect();
-    // A canceled platform connect may still succeed. Keep its owner alive
-    // for cleanup but never wait indefinitely on a broken Bluetooth stack.
-    let _ = timeout(Duration::from_secs(5), async {
-        while changes.latest().draining {
-            if changes.changed().await.is_none() {
-                break;
-            }
-        }
-    })
-    .await;
-    drop(session);
-    worker
-        .await
-        .map_err(|_| Error::Transport(Phase::Disconnect))?;
-    result.and(changes.latest().error.map_or(Ok(()), Err))
 }
 
 fn describe(result: OperationResult) -> Option<String> {

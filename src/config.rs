@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use lumalink::{
-    model::{Candidate, DeviceId, DeviceRecord, Group, Output},
+    model::{Candidate, DeviceId, DeviceRecord, Group, Output, Scene},
     protocol::fff0,
 };
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const VERSION: u64 = 3;
+const VERSION: u64 = 4;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -37,6 +37,7 @@ pub struct Config {
     pub settings: Settings,
     pub devices: Vec<DeviceRecord>,
     pub groups: Vec<Group>,
+    pub scenes: Vec<Scene>,
 }
 
 #[derive(Deserialize)]
@@ -53,16 +54,24 @@ struct Legacy {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct V2 {
+struct Previous<T> {
     #[serde(rename = "version")]
     _version: u64,
-    config: V2Data,
+    config: T,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct V2Data {
     settings: Settings,
     devices: Vec<DeviceRecord>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct V3Data {
+    settings: Settings,
+    devices: Vec<DeviceRecord>,
+    groups: Vec<Group>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -119,6 +128,24 @@ impl Config {
             {
                 return Err(io::Error::other(
                     "Sprawdź nazwę grupy (1–64 znaki, bez powtórzeń) i jej urządzenia.",
+                ));
+            }
+        }
+        let mut scene_ids = HashSet::new();
+        names.clear();
+        for scene in &self.scenes {
+            let mut endpoints = HashSet::new();
+            if !valid_text(&scene.name)
+                || scene.name.chars().count() > 64
+                || !scene_ids.insert(scene.id)
+                || !names.insert(scene.name.trim().to_lowercase())
+                || scene.entries().is_empty()
+                || scene.entries().iter().any(|(e, look)| {
+                    e.output != Output::Main || !endpoints.insert(e) || look.commands().is_empty()
+                })
+            {
+                return Err(io::Error::other(
+                    "Sprawdź nazwę sceny (1–64 znaki, bez powtórzeń), cele i ustawienia.",
                 ));
             }
         }
@@ -209,12 +236,22 @@ impl Store {
             Some(bytes) => match serde_json::from_slice::<Header>(bytes)?.version {
                 VERSION => serde_json::from_slice::<Document>(bytes)?.config,
                 2 => {
-                    let old = serde_json::from_slice::<V2>(bytes)?.config;
+                    let old = serde_json::from_slice::<Previous<V2Data>>(bytes)?.config;
                     migrate = true;
                     Config {
                         settings: old.settings,
                         devices: old.devices,
-                        groups: vec![],
+                        ..Default::default()
+                    }
+                }
+                3 => {
+                    let old = serde_json::from_slice::<Previous<V3Data>>(bytes)?.config;
+                    migrate = true;
+                    Config {
+                        settings: old.settings,
+                        devices: old.devices,
+                        groups: old.groups,
+                        scenes: vec![],
                     }
                 }
                 1 => {
@@ -389,7 +426,7 @@ mod tests {
         let path = dir.path().join("config.json");
         for bad in [
             r#"{"version":2,"config":"#,
-            r#"{"version":4,"future":true}"#,
+            r#"{"version":5,"future":true}"#,
             r#"{"version":2,"config":{"settings":{"theme":"other"},"devices":[]}}"#,
         ] {
             fs::write(&path, bad).unwrap();

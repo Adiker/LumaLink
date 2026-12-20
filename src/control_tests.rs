@@ -571,8 +571,81 @@ fn check_group_window() {
     assert_eq!(current[0].id, targets[1].id); // B was selected before adding A+B.
     assert_eq!(current[0].candidate, Some(lamp("D", "MELK-X")));
     assert_eq!(current[2].candidate, Some(lamp("A", "MELK-X")));
+    // Build an offline scene from the saved group, then edit a duplicate.
+    use SceneAction as S;
+    use lumalink::model::{OperationError, Outcome};
+    ui.invoke_group_action(GroupAction::Load);
+    ui.invoke_scene_action(S::Clear, 0);
+    ui.set_scene_name("Wieczór".into());
+    ui.invoke_scene_action(S::Selection, 0);
+    assert_eq!(ui.get_preview().row_count(), 2);
+    ui.invoke_scene_action(S::Edit, 0);
+    ui.set_local_power(1);
+    ui.set_local_brightness("24".into());
+    ui.set_local_mode(1);
+    ui.set_local_value("#FF7020".into());
+    ui.invoke_scene_action(S::Set, 0);
+    ui.invoke_scene_action(S::Edit, 1);
+    ui.set_local_power(2);
+    ui.invoke_scene_action(S::Save, 0);
+    assert_eq!(
+        ui.get_local_scenes().row_count(),
+        1,
+        "{}",
+        ui.get_scene_note()
+    );
+    ui.invoke_scene_action(S::Copy, 0);
+    assert_eq!(ui.get_local_scenes().row_count(), 2);
+    ui.invoke_scene_action(S::Remove, 1);
+    ui.set_scene_name("Kopia".into());
+    ui.invoke_scene_action(S::Save, 0);
+    assert_eq!(ui.get_preview().row_count(), 1);
+    ui.invoke_scene_action(S::Delete, 1);
+    assert_eq!(ui.get_preview().row_count(), 2);
+    assert!(rx.try_recv().is_err());
+    ui.set_closing(false);
+    ui.invoke_scene_action(S::Play, 0);
+    let Request::Apply(batch) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(batch[0].progress().look.brightness.unwrap().value(), 24);
+    assert_eq!(batch[1].progress().look.commands(), [Command::Power(false)]);
+    batch[0].finish(Outcome::Sent, None);
+    batch[1].finish(
+        Outcome::Unknown(OperationError::Timeout(Phase::Write)),
+        None,
+    );
+    library.lock().unwrap().render_playback(&ui);
+    assert!(!ui.get_results().row_data(0).unwrap().available);
+    assert!(
+        ui.get_results()
+            .row_data(1)
+            .unwrap()
+            .detail
+            .contains("Wynik nieznany")
+    );
+    ui.invoke_scene_action(S::Toggle, 0);
+    ui.invoke_scene_action(S::Toggle, 1);
+    ui.invoke_scene_action(S::Retry, 0);
+    assert!(ui.get_confirm_retry() && rx.try_recv().is_err());
+    ui.invoke_scene_action(S::Retry, 0);
+    let Request::Apply(retry) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(retry.len(), 1);
+    assert_eq!(retry[0].id, batch[1].id);
+    ui.invoke_scene_action(S::Cancel, 0);
+    assert!(matches!(rx.try_recv(), Ok(Request::Cancel(_))));
     writer.finish().unwrap();
-    let (_, loaded) = config::Store::open(path).unwrap();
+    let (_, loaded) = config::Store::open(path.clone()).unwrap();
+    assert_eq!(loaded.scenes.len(), 1);
+    let restarted = MainWindow::new().unwrap();
+    let (_lib, writer) = library::start(&restarted, Ok(path)).unwrap();
+    assert_eq!(restarted.get_scene_name(), "Wieczór");
+    assert_eq!(restarted.get_local_value(), "#FF7020");
+    assert_eq!(restarted.get_preview().row_count(), 2);
+    writer.finish().unwrap();
     assert_eq!(loaded.groups.len(), 1);
     assert_eq!(loaded.groups[0].members().len(), 2);
 }
+mod local_scenes;

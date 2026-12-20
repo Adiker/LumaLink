@@ -5,6 +5,7 @@ mod control;
 mod groups;
 mod library;
 mod panel;
+mod scenes;
 use control::{Request, State, View};
 use lumalink::model::{Command, Mode, Percent, Rgb};
 use serde_json as _;
@@ -75,7 +76,7 @@ fn run_window(
     backend: impl control::Backend + Send + 'static,
     path: std::io::Result<std::path::PathBuf>,
 ) -> Result<(), slint::PlatformError> {
-    let (tx, rx) = mpsc::channel(16);
+    let (tx, rx) = mpsc::channel(128);
     let (library, writer) = library::start(ui, path)?;
     bind(ui, &tx, library.clone());
     let handle = ui.as_weak();
@@ -99,6 +100,7 @@ fn run_window(
 }
 
 fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
+    library::bind_scenes(ui, tx, library.clone());
     let weak = ui.as_weak();
     let sender = tx.downgrade();
     let shared = library.clone();
@@ -204,6 +206,7 @@ fn updates(weak: slint::Weak<MainWindow>, library: library::Shared) -> impl FnMu
             let view = slot.lock().unwrap().take().unwrap();
             library.lock().unwrap().scan(&ui, view.devices);
             library.lock().unwrap().reports(&ui, view.reports);
+            library.lock().unwrap().render_playback(&ui);
             ui.set_idle(view.state == State::Idle);
             ui.set_scanning(view.state == State::Scanning);
             ui.set_ready(view.state == State::Ready);

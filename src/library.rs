@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod local;
 use crate::{
     MainWindow,
     config::{self, Config, Store, Theme},
     control, groups,
 };
+pub use local::bind_scenes;
 use lumalink::{
     model::{Candidate, DeviceId},
     protocol::fff0,
@@ -20,6 +22,7 @@ use std::{
 pub type Shared = Arc<Mutex<Library>>;
 type Job = Option<(i32, Config)>;
 pub struct Library {
+    editor: local::Editor,
     data: Config,
     rows: Vec<groups::Target>,
     selection: groups::Selection,
@@ -38,6 +41,9 @@ fn model(strings: impl Iterator<Item = String>) -> ModelRc<SharedString> {
 }
 
 impl Library {
+    pub fn render_playback(&mut self, ui: &MainWindow) {
+        self.editor.results(ui, &self.data);
+    }
     fn rebuild(&mut self, ui: &MainWindow) {
         let mut rows = groups::roster(&self.data, &self.scan);
         // Keep transient IDs when another group is edited during this scan.
@@ -50,6 +56,7 @@ impl Library {
             }
         }
         self.rows = rows;
+        self.editor.preview(ui, &self.data);
         self.selection
             .ids
             .retain(|id| self.rows.iter().any(|r| r.id == *id));
@@ -71,7 +78,12 @@ impl Library {
     }
 
     pub fn selected_ids(&self) -> Vec<DeviceId> {
-        self.selection.ids.clone()
+        self.selection
+            .ids
+            .iter()
+            .copied()
+            .filter(|id| self.reports.is_empty() || self.reports.iter().any(|r| r.id == *id))
+            .collect()
     }
 
     fn render_selection(&self, ui: &MainWindow) {
@@ -372,6 +384,7 @@ pub fn start(
         .map_err(|e| PlatformError::Other(e.to_string()))?;
     ui.set_theme_index(data.settings.theme as i32);
     let mut library = Library {
+        editor: Default::default(),
         rows: vec![],
         reports: vec![],
         selection: Default::default(),
@@ -379,6 +392,7 @@ pub fn start(
         scan: Arc::default(),
         tx: tx.clone(),
     };
+    library.editor.load(ui, &library.data, 0);
     library.refresh(ui);
     library.rebuild(ui);
     if migrate {

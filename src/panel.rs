@@ -41,7 +41,7 @@ const DOCUMENTS: &[(&str, &str)] = &[
     ("FemtoVG", include_str!("../docs/license-femtovg-delta.tsv")),
 ];
 
-fn parse_hex(input: &str) -> Option<Color> {
+pub fn parse_hex(input: &str) -> Option<Color> {
     let s = input.trim();
     let s = s.strip_prefix('#').unwrap_or(s);
     if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -196,7 +196,7 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
             return;
         };
         set_color(&ui, c, false);
-        if ui.get_ready() {
+        if ui.get_ready() || ui.get_scene_pending() {
             ui.invoke_send_rgb(c.red().into(), c.green().into(), c.blue().into());
         }
     });
@@ -205,7 +205,7 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
     let weak = ui.as_weak();
     ui.on_adjust(move |action, value| {
         let ui = weak.unwrap();
-        if !ui.get_ready() {
+        if !ui.get_ready() && !ui.get_scene_pending() {
             return;
         }
         let pct = Percent::try_from(value).ok();

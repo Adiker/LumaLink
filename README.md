@@ -15,6 +15,7 @@ Etap 10 łączy [panel Slint z sesją Tokio](docs/control.md).
 Etap 11 dodaje [ustawienia, zapis urządzeń i ponowne powiązanie](docs/configuration.md).
 Etap 12 udostępnia [panel fff0, diagnostykę i licencje offline](docs/panel.md).
 Etap 13 dodaje [grupy i wielokrotny wybór urządzeń](docs/groups.md).
+Etap 14 udostępnia [sceny lokalne i selektywne ponawianie](docs/scenes.md).
 
 ```sh
 cargo run --release --locked

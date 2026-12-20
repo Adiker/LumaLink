@@ -1,90 +1,124 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::groups;
+use crate::{
+    groups,
+    scenes::{self, Play},
+};
+use lumalink::model::Binding;
 use std::collections::{HashMap, HashSet};
-use tokio::sync::{mpsc, watch};
+use tokio::{
+    sync::{OnceCell, mpsc, watch},
+    time::sleep_until,
+};
 
-struct Work {
-    operation: OperationId,
-    command: Command,
-    deadline: Instant,
+type Discovery = Arc<OnceCell<Result<Vec<Candidate>>>>;
+struct Lane {
+    target: Target,
+    binding: Option<Binding>,
+    report: Report,
+    session: Option<Arc<Session>>,
+    pending: Option<Play>,
+    stop: Option<watch::Sender<bool>>,
+    blocked: Option<Error>,
+    explicit: bool,
+    deferred: Vec<(Command, Instant)>,
 }
+impl Lane {
+    fn new(target: Target, binding: Option<Binding>) -> Self {
+        let report = Report {
+            id: target.id,
+            state: State::Idle,
+            message: String::new(),
+            values: Values::default(),
+        };
+        Self {
+            target,
+            binding,
+            report,
+            session: None,
+            pending: None,
+            stop: None,
+            blocked: None,
+            explicit: false,
+            deferred: vec![],
+        }
+    }
+    fn finish_waiting(&mut self, outcome: Outcome) {
+        if let Some(play) = self.pending.take() {
+            play.finish(outcome, None);
+        }
+    }
+    fn stop(&mut self) {
+        if let Some(session) = self.session.take() {
+            session.disconnect();
+        }
+        if let Some(stop) = &self.stop {
+            stop.send_replace(true);
+        }
+        self.finish_waiting(Outcome::Cancelled);
+    }
+}
+struct Ready(DeviceId, Arc<Session>, Candidate);
 
-type Update = (DeviceId, State, String, Option<Command>);
-
-// Each future owns a separate session. The coordinator polls all the futures,
-// including while another controller is still opening its platform link.
 async fn drive(
     backend: &impl Backend,
-    target: &Target,
-    mut jobs: Receiver<Work>,
+    target: Target,
+    binding: Option<Binding>,
+    discovery: Discovery,
     mut stop: watch::Receiver<bool>,
-    updates: mpsc::UnboundedSender<Update>,
-) -> (DeviceId, Error) {
-    let id = target.id;
-    let emit = |state, message, sent| {
-        let _ = updates.send((id, state, message, sent));
+    ready: mpsc::UnboundedSender<Ready>,
+) -> Result<()> {
+    let open = async {
+        let c = match target.candidate {
+            Some(c) => c,
+            None => {
+                let binding = binding.ok_or(Error::NeedsRebinding)?;
+                let results = discovery
+                    .get_or_init(|| backend.locate())
+                    .await
+                    .as_ref()
+                    .map_err(|e| *e)?;
+                results
+                    .iter()
+                    .find(|c| c.binding == binding)
+                    .cloned()
+                    .ok_or(Error::NeedsRebinding)?
+            }
+        };
+        let found = fff0::identify(&c).map_err(|_| Error::ProfileMismatch)?;
+        if !target.profile.is_some_and(|p| p.key == found.profile.key) {
+            return Err(Error::ProfileMismatch);
+        }
+        Ok(c)
     };
-    let Some(c) = &target.candidate else {
-        return (id, Error::NeedsRebinding);
-    };
-    let prepared = tokio::select! {
+    let c = tokio::select! {biased; _=stop.changed()=>return Err(Error::Interrupted), result=open=>result?,};
+    let (link, lost) = tokio::select! {
         biased;
-        _=stop.changed()=>return (id,Error::Interrupted),
-        result=timeout(Duration::from_secs(5),backend.prepare(c))=>result,
-    };
-    let (link, lost) = match prepared {
-        Ok(Ok(pair)) => pair,
-        Ok(Err(e)) => return (id, e),
-        Err(_) => return (id, Error::Timeout(Phase::Connect)),
+        _=stop.changed()=>return Err(Error::Interrupted),
+        result=timeout(Duration::from_secs(5),backend.prepare(&c))=>result.map_err(|_|Error::Timeout(Phase::Connect))??,
     };
     tokio::pin!(lost);
-    let (session, worker) = match Session::spawn(id, c.clone(), link) {
-        Ok(pair) => pair,
-        Err(e) => return (id, e),
-    };
+    let (session, worker) = Session::spawn(target.id, c.clone(), link)?;
+    let session = Arc::new(session);
     let mut changes = session.observe();
-    let Ok(generation) = session.connect() else {
-        return (id, Error::Busy);
-    };
-    let mut receipts = FuturesUnordered::<lumalink::app::session::Receipt>::new();
-    let mut state = State::Connecting;
+    let generation = session.connect()?;
     let error = loop {
         tokio::select! {
             biased;
             _=stop.changed()=>break Error::Interrupted,
-            _=&mut lost=>{ session.lost(generation);break Error::Disconnected; }
+            _=&mut lost=>{session.lost(generation);break Error::Disconnected;}
             status=changes.changed()=>{
                 let Some(status)=status else{break Error::Disconnected};
-                match status.state {
+                match status.state{
                     SessionState::Offline=>break status.error.unwrap_or(Error::Disconnected),
-                    SessionState::Ready=>{
-                        state=State::Ready;
-                        emit(state,"Gotowe".into(),None);
-                    }
+                    SessionState::Ready=>{let _=ready.send(Ready(target.id,session.clone(),c.clone()));}
                     _=>{}
-                }
-            }
-            Some(receipt)=receipts.next(), if !receipts.is_empty()=>{
-                let Ok(result)=receipt else{break Error::Disconnected};
-                if let Some(message)=describe(result){
-                    let sent=if result.outcome==Outcome::Sent {result.last_completed}else{None};
-                    emit(state,message,sent);
-                }
-            }
-            job=jobs.recv()=>{
-                let Some(job)=job else{break Error::Interrupted};
-                if session.status().state==SessionState::Offline {break Error::Disconnected;}
-                match session.try_send(job.operation,job.command,job.deadline){
-                    Ok(receipt)=>receipts.push(receipt),
-                    Err(e)=>emit(state,explain(e),None),
                 }
             }
         }
     };
     session.disconnect();
-    // Keep ownership during a late platform connection, as for a single target.
     let _ = timeout(Duration::from_secs(5), async {
         while changes.latest().draining {
             if changes.changed().await.is_none() {
@@ -93,134 +127,432 @@ async fn drive(
         }
     })
     .await;
-    drop(session);
-    let _ = worker.await;
-    (id, error)
+    session.close();
+    worker
+        .await
+        .map_err(|_| Error::Transport(Phase::Disconnect))?;
+    Err(error)
+}
+
+fn allowed(target: &Target, play: &Play) -> bool {
+    let commands = play.progress().look.commands();
+    !commands.is_empty()
+        && commands
+            .into_iter()
+            .all(|cmd| groups::permits(&[target], cmd))
+}
+
+async fn receipt(
+    id: DeviceId,
+    rx: lumalink::app::session::Receipt,
+    cmd: Option<Command>,
+) -> (DeviceId, Option<OperationResult>, Option<Command>) {
+    (id, rx.await.ok(), cmd)
+}
+
+fn complete(
+    lane: &mut Lane,
+    result: OperationResult,
+    play: Option<Play>,
+    command: Option<Command>,
+) -> String {
+    let message = if let Some(play) = play {
+        play.finish(result.outcome, result.last_completed);
+        if result.outcome == Outcome::Sent {
+            for cmd in play.progress().look.commands() {
+                lane.report.values.record(cmd);
+            }
+        }
+        scenes::status(Some(result.outcome))
+    } else {
+        if result.outcome == Outcome::Sent
+            && let Some(cmd) = command
+        {
+            lane.report.values.record(cmd);
+        }
+        describe(result).unwrap_or_else(|| "Zastąpiono".into())
+    };
+    lane.report.message = message.clone();
+    message
+}
+
+fn cancel(lanes: &mut [Lane], tickets: &HashMap<OperationId, Play>, plays: &[Play]) {
+    for l in lanes {
+        if l.pending
+            .as_ref()
+            .is_some_and(|p| plays.iter().any(|other| p.same_attempt(other)))
+        {
+            l.finish_waiting(Outcome::Cancelled);
+            if !l.explicit {
+                l.stop();
+            }
+        }
+        if let Some(session) = &l.session {
+            for (op, p) in tickets {
+                if p.id == l.target.id && plays.iter().any(|other| p.same_attempt(other)) {
+                    session.cancel(*op);
+                }
+            }
+        }
+    }
+}
+
+fn stage(
+    lanes: &mut Vec<Lane>,
+    devices: &[Candidate],
+    stopped: &HashSet<Binding>,
+    play: &Play,
+) -> Result<usize> {
+    let target = play.target.as_ref().ok_or(Error::NeedsRebinding)?;
+    let binding = play.binding.as_ref().ok_or(Error::NeedsRebinding)?;
+    if stopped.contains(binding) {
+        return Err(Error::Interrupted);
+    }
+    if play.deadline <= Instant::now() {
+        return Err(Error::Timeout(Phase::Connect));
+    }
+    if target.id != play.id
+        || target
+            .candidate
+            .as_ref()
+            .is_some_and(|c| &c.binding != binding || !devices.contains(c))
+        || lanes
+            .iter()
+            .any(|l| l.target.id != play.id && l.binding.as_ref() == Some(binding))
+    {
+        return Err(Error::NeedsRebinding);
+    }
+    if !allowed(target, play) {
+        return Err(Error::ProfileMismatch);
+    }
+    let i = lanes
+        .iter()
+        .position(|l| l.target.id == play.id)
+        .unwrap_or_else(|| {
+            lanes.push(Lane::new(target.clone(), Some(binding.clone())));
+            lanes.len() - 1
+        });
+    let lane = &mut lanes[i];
+    if let Some(e) = lane.blocked {
+        return Err(e);
+    }
+    if lane.binding.is_none() && lane.stop.is_none() {
+        lane.binding = Some(binding.clone());
+    }
+    if lane.binding.as_ref() != Some(binding) {
+        return Err(Error::NeedsRebinding);
+    }
+    if !allowed(&lane.target, play) {
+        return Err(Error::ProfileMismatch);
+    }
+    Ok(i)
+}
+
+fn fanout(
+    lanes: &mut [Lane],
+    tickets: &HashMap<OperationId, Play>,
+    ids: &[DeviceId],
+    cmd: Command,
+    start: &mut Vec<usize>,
+    send: &mut Vec<(usize, Command)>,
+    message: &mut String,
+) {
+    let selected: Vec<_> = lanes
+        .iter()
+        .filter(|l| ids.contains(&l.target.id))
+        .map(|l| &l.target)
+        .collect();
+    if ids.iter().any(|id| !selected.iter().any(|t| t.id == *id))
+        || !groups::permits(&selected, cmd)
+    {
+        *message = "Polecenie nie jest wspólne dla wybranych urządzeń.".into();
+    } else {
+        for (i, lane) in lanes
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, l)| ids.contains(&l.target.id))
+        {
+            if let Some(play) = &lane.pending {
+                let mut look = play.progress().look;
+                if look.adjust(cmd) {
+                    play.adjust(look);
+                    continue;
+                }
+            }
+            if let Some(session) = &lane.session
+                && let Some((id, look)) = session.adjust_pending_scene(cmd)
+            {
+                if let Some(play) = tickets.get(&id) {
+                    play.adjust(look);
+                }
+                continue;
+            }
+            if lane.blocked.is_some() {
+                continue;
+            }
+            if lane.stop.is_none() {
+                start.push(i);
+            }
+            send.push((i, cmd));
+        }
+    }
 }
 
 pub(super) async fn run(
     backend: &impl Backend,
-    mut targets: Vec<Target>,
+    first: Request,
     rx: &mut Receiver<Request>,
     show: &mut impl FnMut(View),
     devices: Arc<Vec<Candidate>>,
+    stopped: &mut HashSet<Binding>,
 ) -> String {
-    // Only the exact candidates from this scan may open a link.
-    if targets
-        .iter()
-        .any(|t| t.candidate.as_ref().is_some_and(|c| !devices.contains(c)))
-    {
-        return explain(Error::NeedsRebinding);
-    }
-    let mut seen = HashSet::new();
-    let mut bindings = HashSet::new();
-    targets.retain(|t| {
-        !seen.contains(&t.id)
-            && t.candidate
-                .as_ref()
-                .is_none_or(|c| bindings.insert(c.binding.clone()))
-            && seen.insert(t.id)
-    });
-    if targets.is_empty() {
-        return "Wybierz urządzenia.".into();
-    }
-    let mut reports: Vec<_> = targets
-        .iter()
-        .map(|t| Report {
-            id: t.id,
-            state: State::Connecting,
-            message: "Łączenie…".into(),
-            values: Values::default(),
-        })
-        .collect();
-    let (stop, signal) = watch::channel(false);
-    let (tx, mut events) = mpsc::unbounded_channel::<Update>();
+    let mut lanes: Vec<Lane> = vec![];
+    let mut single = None;
+    let mut action = Some(first);
+    let (tx, mut ready) = mpsc::unbounded_channel();
     let mut workers = FuturesUnordered::new();
-    let mut channels = HashMap::new();
-    let mut blocked = HashSet::new();
-    let start = |t| {
-        let (sender, jobs) = mpsc::channel(16);
-        (sender, drive(backend, t, jobs, signal.clone(), tx.clone()))
-    };
-    for t in &targets {
-        let (sender, future) = start(t);
-        channels.insert(t.id, sender);
-        workers.push(future);
-    }
+    let mut receipts = FuturesUnordered::new();
+    let mut tickets = HashMap::<OperationId, Play>::new();
     let mut seq = 0;
-    let mut message = "Łączenie urządzeń…".to_string();
+    let mut message = "Łączenie…".to_string();
+    let mut stopping = false;
     loop {
-        let ready = reports.iter().filter(|r| r.state == State::Ready).count();
-        let state = if ready > 0 {
+        let mut discovery = None;
+        let mut start = Vec::new();
+        let mut send = Vec::new();
+        let mut explicit = false;
+        if let Some(request) = action.take() {
+            let request = match request {
+                Request::Connect(i, id) => {
+                    let Some(c) = devices.get(i) else {
+                        return explain(Error::NeedsRebinding);
+                    };
+                    single = Some(id);
+                    Request::ConnectMany(vec![Target {
+                        id,
+                        candidate: Some(c.clone()),
+                        profile: fff0::identify(c).ok().map(|m| m.profile),
+                        label: label(c),
+                    }])
+                }
+                Request::Send(cmd) => Request::Fanout(single.into_iter().collect(), cmd),
+                other => other,
+            };
+            match request {
+                Request::ConnectMany(targets) => {
+                    explicit = true;
+                    for target in targets {
+                        let binding = target.candidate.as_ref().map(|c| c.binding.clone());
+                        if lanes.iter().any(|l| {
+                            l.target.id == target.id || binding.is_some() && l.binding == binding
+                        }) {
+                            continue;
+                        }
+                        if let Some(c) = &target.candidate {
+                            if !devices.contains(c) {
+                                return explain(Error::NeedsRebinding);
+                            }
+                            stopped.remove(&c.binding);
+                        }
+                        start.push(lanes.len());
+                        lanes.push(Lane::new(target, binding));
+                    }
+                }
+                Request::Cancel(plays) => cancel(&mut lanes, &tickets, &plays),
+                Request::Apply(batch) => {
+                    single = None;
+                    for mut play in batch {
+                        let i = match stage(&mut lanes, &devices, stopped, &play) {
+                            Ok(i) => i,
+                            Err(e) => {
+                                play.finish(Outcome::Skipped(e), None);
+                                continue;
+                            }
+                        };
+                        let lane = &mut lanes[i];
+                        if let Some(old) = lane.pending.take() {
+                            play.deadline = play.deadline.min(old.deadline);
+                            old.finish(Outcome::Superseded, None);
+                            message = "Zastąpiono oczekującą scenę.".into();
+                        }
+                        lane.pending = Some(play);
+                        lane.report.message = "Oczekuje".into();
+                        if lane.stop.is_none() {
+                            start.push(i);
+                        }
+                    }
+                }
+                Request::Fanout(ids, cmd) => fanout(
+                    &mut lanes,
+                    &tickets,
+                    &ids,
+                    cmd,
+                    &mut start,
+                    &mut send,
+                    &mut message,
+                ),
+                Request::Stop => {
+                    stopping = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        for i in start {
+            let lane = &mut lanes[i];
+            if lane.stop.is_some() {
+                continue;
+            }
+            let (stop, signal) = watch::channel(false);
+            lane.stop = Some(stop);
+            lane.explicit = explicit;
+            lane.report.state = State::Connecting;
+            lane.report.message = "Łączenie…".into();
+            let future = drive(
+                backend,
+                lane.target.clone(),
+                lane.binding.clone(),
+                discovery.get_or_insert_with(Discovery::default).clone(),
+                signal,
+                tx.clone(),
+            );
+            workers.push(async move { (i, future.await.err().unwrap_or(Error::Disconnected)) });
+        }
+        for lane in &mut lanes {
+            let Some(session) = &lane.session else {
+                continue;
+            };
+            let Some(play) = lane.pending.take() else {
+                continue;
+            };
+            seq += 1;
+            let op = OperationId(seq);
+            if !allowed(&lane.target, &play) {
+                play.finish(Outcome::Skipped(Error::ProfileMismatch), None);
+                continue;
+            }
+            match session.try_scene(op, play.progress().look, play.deadline) {
+                Ok(r) => {
+                    tickets.insert(op, play);
+                    receipts.push(receipt(lane.target.id, r, None));
+                }
+                Err(e) => play.finish(Outcome::Failed(e), None),
+            }
+        }
+        let mut queued_single = false;
+        for (i, cmd) in send {
+            let lane = &mut lanes[i];
+            let Some(session) = &lane.session else {
+                if lane.deferred.len() < lumalink::app::session::MAX_PENDING {
+                    lane.deferred
+                        .push((cmd, Instant::now() + Duration::from_secs(15)));
+                } else {
+                    lane.report.message = explain(Error::Busy);
+                }
+                continue;
+            };
+            seq += 1;
+            match session.try_send(
+                OperationId(seq),
+                cmd,
+                Instant::now() + Duration::from_secs(6),
+            ) {
+                Ok(r) => {
+                    queued_single = single.is_some();
+                    receipts.push(receipt(lane.target.id, r, Some(cmd)));
+                }
+                Err(e) => message = explain(e),
+            }
+        }
+        if workers.is_empty() && receipts.is_empty() {
+            if lanes.is_empty() {
+                return "Sprawdź wyniki sceny.".into();
+            }
+            return message;
+        }
+        let count = lanes
+            .iter()
+            .filter(|l| l.report.state == State::Ready)
+            .count();
+        let state = if count > 0 {
             State::Ready
         } else {
             State::Connecting
         };
-        show(View {
-            state,
-            devices: devices.clone(),
-            reports: reports.clone(),
-            message: format!("Gotowe {ready}/{} · {message}", targets.len()),
-        });
-        if workers.is_empty() {
-            return format!("Brak połączeń. {message}");
+        if !queued_single {
+            show(View {
+                state,
+                devices: devices.clone(),
+                reports: lanes.iter().map(|l| l.report.clone()).collect(),
+                message: if single.is_some() {
+                    message.clone()
+                } else {
+                    format!("Gotowe {count}/{} · {message}", lanes.len())
+                },
+            });
         }
+        let until = lanes
+            .iter()
+            .filter_map(|l| l.pending.as_ref().map(|p| p.deadline))
+            .min();
         tokio::select! {
             biased;
-            Some((id,state,detail,sent))=events.recv()=>{
-                let Some((i,r))=reports.iter_mut().enumerate().find(|(_,r)|r.id==id) else{continue};
-                if !channels.contains_key(&id){continue;}
-                r.state=state;
-                r.message=detail;
-                if let Some(cmd)=sent{r.values.record(cmd);}
-                message=format!("Cel {} · {}",i+1,r.message);
-            }
-            Some((id,error))=workers.next()=>{
-                channels.remove(&id);
-                if matches!(error,Error::PermissionDenied|Error::ProfileMismatch|Error::AdapterUnavailable|Error::NeedsRebinding){blocked.insert(id);}
-                let (i,r)=reports.iter_mut().enumerate().find(|(_,r)|r.id==id).unwrap();
-                r.values=Values::default();
-                r.state=State::Idle;
-                r.message=explain(error);
-                message=format!("Cel {} · {}",i+1,r.message);
-            }
-            action=rx.recv()=>{
-                let Some(Request::Fanout(ids,command))=action else{break};
-                if rx.is_closed(){break;}
-                let chosen:Vec<_>=targets.iter().filter(|t|ids.contains(&t.id)).collect();
-                if ids.iter().any(|id|!seen.contains(id)) || !groups::permits(&chosen,command){
-                    message="Polecenie nie jest wspólne dla wybranych urządzeń.".into();
-                    continue;
+            _=sleep_until(until.unwrap_or_else(Instant::now)),if until.is_some()=>{
+                for l in &mut lanes{
+                    if l.pending.as_ref().is_some_and(|p|p.deadline<=Instant::now()){
+                        l.finish_waiting(Outcome::Skipped(Error::Timeout(Phase::Connect)));
+                        if !l.explicit{l.stop();}
+                    }
                 }
-                seq+=1;
-                let now=Instant::now();
-                let mut queued=0;
-                for &t in &chosen {
-                    if blocked.contains(&t.id){continue;}
-                    let r=reports.iter_mut().find(|r|r.id==t.id).unwrap();
-                    let sender=channels.entry(t.id).or_insert_with(||{
-                        let (sender,future)=start(t);
-                        workers.push(future);
-                        r.state=State::Connecting;
-                        sender
-                    });
-                    let seconds=if r.state==State::Ready {6}else{15};
-                    r.message=match sender.try_send(Work{operation:OperationId(seq),command,deadline:now+Duration::from_secs(seconds)}){
-                        Ok(())=>{queued+=1;"Oczekuje".into()},Err(_)=>explain(Error::Busy)
-                    };
-                }
-                message=format!("W kolejce {queued}/{} urządzeń.",chosen.len());
             }
+            Some((id,Some(result),cmd))=receipts.next(),if !receipts.is_empty()=>{
+                let lane=lanes.iter_mut().find(|l|l.target.id==id).unwrap();
+                message=complete(lane,result,tickets.remove(&result.operation),cmd);
+            }
+            Some(Ready(id,session,c))=ready.recv()=>{
+                let lane=lanes.iter_mut().find(|l|l.target.id==id).unwrap();
+                if session.status().state!=SessionState::Ready{continue;}
+                lane.target.profile=fff0::identify(&c).ok().map(|m|m.profile);
+                lane.target.candidate=Some(c);
+                lane.report.state=State::Ready;
+                lane.report.message="Gotowe".into();
+                message="Połączono.".into();
+                for (cmd,end) in lane.deferred.drain(..){
+                    seq+=1;
+                    if let Ok(r)=session.try_send(OperationId(seq),cmd,end){receipts.push(receipt(id,r,Some(cmd)));}
+                }
+                lane.session=Some(session);
+            }
+            Some((i,e))=workers.next(),if !workers.is_empty()=>{
+                let lane=&mut lanes[i];
+                lane.session=None;lane.stop=None;
+                lane.deferred.clear();
+                lane.finish_waiting(Outcome::Failed(e));
+                if matches!(e,Error::PermissionDenied|Error::ProfileMismatch|Error::AdapterUnavailable){lane.blocked=Some(e);}
+                lane.report.state=State::Idle;
+                lane.report.values=Values::default();
+                message=explain(e);
+                lane.report.message=message.clone();
+            }
+            next=rx.recv()=>{if next.is_none()||rx.is_closed(){break;}action=next;}
         }
+    }
+    for l in &mut lanes {
+        if stopping && let Some(binding) = l.binding.clone() {
+            stopped.insert(binding);
+        }
+        l.stop();
     }
     show(View {
         state: State::Closing,
         devices,
-        reports,
-        message: "Rozłączanie urządzeń…".into(),
+        reports: vec![],
+        message: "Rozłączanie…".into(),
     });
-    stop.send_replace(true);
-    channels.clear();
+    while let Some((id, Some(result), cmd)) = receipts.next().await {
+        let lane = lanes.iter_mut().find(|l| l.target.id == id).unwrap();
+        complete(lane, result, tickets.remove(&result.operation), cmd);
+    }
     while workers.next().await.is_some() {}
-    "Rozłączono urządzenia.".into()
+    "Rozłączono.".into()
 }
