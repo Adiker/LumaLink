@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[cfg(feature = "budget")]
+mod budget;
 mod config;
 mod control;
 mod groups;
@@ -33,10 +35,14 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
 
+    #[cfg(feature = "budget")]
+    let start = std::time::Instant::now();
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name(RENDERER.into())
         .select()?;
+    #[cfg(feature = "budget")]
+    let backend_us = start.elapsed().as_micros();
     let ui = MainWindow::new()?;
     ui.set_renderer(
         if cfg!(feature = "femtovg") {
@@ -52,6 +58,19 @@ fn main() -> Result<(), slint::PlatformError> {
     let probe = std::env::args_os().nth(1).as_deref() == Some("--probe".as_ref());
     ui.set_probe(probe);
     ui.show()?;
+    #[cfg(feature = "budget")]
+    if std::env::args_os().nth(1).as_deref() == Some("--budget-start".as_ref()) {
+        let show_us = start.elapsed().as_micros();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "backend_us": backend_us, "show_us": show_us,
+                    "loop_us": start.elapsed().as_micros()
+                })
+            );
+        });
+    }
     if probe {
         let handle = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(500), move || {
@@ -68,6 +87,10 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         return slint::run_event_loop();
     }
+    #[cfg(feature = "budget")]
+    if std::env::args_os().nth(1).as_deref() == Some("--budget".as_ref()) {
+        return budget::start(&ui);
+    }
     run_window(&ui, control::Bluetooth::default(), config::path())
 }
 
@@ -80,10 +103,19 @@ fn run_window(
     let (library, writer) = library::start(ui, path)?;
     bind(ui, &tx, library.clone());
     let handle = ui.as_weak();
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    #[cfg(feature = "budget")]
+    builder.on_thread_unpark(|| {
+        budget::WAKES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    });
+    let runtime = builder
         .enable_all()
         .build()
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
+    #[cfg(feature = "budget")]
+    if std::env::args_os().nth(1).as_deref() == Some("--budget".as_ref()) {
+        budget::listen(ui, runtime.handle().clone(), tx.downgrade());
+    }
     let worker = std::thread::Builder::new()
         .name("lumalink-ble".into())
         .spawn(move || {

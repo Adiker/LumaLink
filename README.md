@@ -17,6 +17,7 @@ Etap 12 udostępnia [panel fff0, diagnostykę i licencje offline](docs/panel.md)
 Etap 13 dodaje [grupy i wielokrotny wybór urządzeń](docs/groups.md).
 Etap 14 udostępnia [sceny lokalne i selektywne ponawianie](docs/scenes.md).
 Etap 15 zawiera [wyniki F6 na Linuksie i procedurę próby na Windows](docs/f6.md).
+Etap 16 dokumentuje [budżety pamięci, CPU i czasu startu](docs/budgets.md).
 
 ```sh
 cargo run --release --locked

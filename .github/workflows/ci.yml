@@ -43,6 +43,15 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Verify Stage 16 measurements and reports
+        run: |
+          python -B scripts/test_budget.py -v
+          mkdir -p target/summary
+          python -B scripts/budget_stats.py docs/budgets/samples.json.gz target/summary/runs.csv
+          python -B scripts/budget_summary.py target/summary
+          cmp docs/budgets/runs.csv target/summary/runs.csv
+          cmp docs/budgets/summary.csv target/summary/summary.csv
+
       - name: Verify fff0 reference checksum
         working-directory: tests/fixtures/fff0
         run: sha256sum --check SHA256SUMS
@@ -61,5 +70,6 @@ jobs:
           path: target/reports/
 
       - run: cargo clippy --locked --no-default-features --features "$RENDERER" --all-targets -- -D warnings
+      - run: cargo clippy --locked --no-default-features --features "$RENDERER,budget" --all-targets -- -D warnings
       - run: cargo test --locked --no-default-features --features "$RENDERER" -- --show-output
       - run: cargo build --release --locked --no-default-features --features "$RENDERER"

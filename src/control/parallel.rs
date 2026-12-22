@@ -464,6 +464,18 @@ pub(super) async fn run(
                 Err(e) => message = explain(e),
             }
         }
+        #[cfg(feature = "budget")]
+        crate::budget::observe(
+            workers.len(),
+            lanes
+                .iter()
+                .map(|l| {
+                    l.session.as_ref().map_or(0, |s| s.pending())
+                        + l.deferred.len()
+                        + usize::from(l.pending.is_some())
+                })
+                .sum(),
+        );
         if workers.is_empty() && receipts.is_empty() {
             if lanes.is_empty() {
                 return "Sprawdź wyniki sceny.".into();
@@ -554,5 +566,7 @@ pub(super) async fn run(
         complete(lane, result, tickets.remove(&result.operation), cmd);
     }
     while workers.next().await.is_some() {}
+    #[cfg(feature = "budget")]
+    crate::budget::observe(0, 0);
     "Rozłączono.".into()
 }

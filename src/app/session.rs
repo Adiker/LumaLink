@@ -571,6 +571,8 @@ impl<L: Link> Worker<L> {
                 )
                 .await?;
             let mut c = self.shared.lock();
+            #[cfg(feature = "budget")]
+            WRITE_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             c.writing = false;
             if let Some(job) = &mut c.active {
                 job.result.last_completed = Some(command)
@@ -582,3 +584,6 @@ impl<L: Link> Worker<L> {
         Ok(())
     }
 }
+
+#[cfg(feature = "budget")]
+pub static WRITE_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

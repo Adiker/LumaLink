@@ -127,7 +127,7 @@ export component MainWindow inherits Window {
     in property <string> version;
     in property <string> source;
     in property <[string]> documents;
-    private property <float> light: 50;
+    in-out property <float> light: 50;
     private property <float> white-level: 50;
     private property <float> warm: 50;
     private property <float> speed: 50;
