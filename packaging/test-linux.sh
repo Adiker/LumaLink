@@ -49,9 +49,8 @@ for artifact in "$@"; do
     kill -0 "$pid"
     xdotool windowfocus "$win"
     xdotool getwindowgeometry "$win"
-    # Xvfb has no window manager. Use the application's own Close button.
     sleep .5
-    xdotool mousemove --window "$win" 1130 752 click 1
+    python3 packaging/close-x11.py "$win"
     for _ in {1..50};do kill -0 "$pid" 2>/dev/null || break; sleep .1;done
     if kill -0 "$pid" 2>/dev/null;then kill "$pid";exit 1;fi
     wait "$pid"

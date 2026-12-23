@@ -10,6 +10,33 @@ $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'LumaLink.lnk'
 foreach ($path in @($dir, $settings, $key, $link)) {
     if (Test-Path $path) { throw "Pre-existing path $path" }
 }
+# Process.MainWindowHandle can refer to a console or a helper window.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PackageWindow {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindowEx(IntPtr parent, IntPtr previous, string cls, string name);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr handle);
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr handle, uint msg, IntPtr w, IntPtr l);
+    public static IntPtr Find(uint pid) {
+        IntPtr h = IntPtr.Zero;
+        while ((h = FindWindowEx(IntPtr.Zero, h, null, "LumaLink")) != IntPtr.Zero) {
+            uint owner;
+            GetWindowThreadProcessId(h, out owner);
+            if (owner == pid && IsWindowVisible(h)) return h;
+        }
+        return IntPtr.Zero;
+    }
+    public static bool Close(IntPtr handle) {
+        return PostMessage(handle, 0x0010, IntPtr.Zero, IntPtr.Zero);
+    }
+}
+'@
 function Invoke-Setup([string]$Path) {
     $result = Start-Process -FilePath $Path -ArgumentList '/S' -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw "Installer failed $Path" }
@@ -25,16 +52,20 @@ function Test-Install([string]$Release) {
     foreach ($name in @('COPYING','LICENSES\LED_UNION-MIT.txt','THIRD_PARTY_NOTICES.md','COMPONENTS.tsv','DEPENDENCIES.txt')) {
         if ((Get-Item "$dir\$name").Length -lt 50) { throw "Missing $name" }
     }
-    $app = Start-Process "$dir\lumalink.exe" -PassThru
+    $app = Start-Process "$dir\lumalink.exe" -NoNewWindow -PassThru
     try {
         for ($i=0; $i -lt 60; $i++) {
             Start-Sleep -Milliseconds 500
             $app.Refresh()
             if ($app.HasExited) { throw 'Early exit' }
-            if ($app.MainWindowHandle -ne 0 -and $app.Responding) { break }
+            $window = [PackageWindow]::Find($app.Id)
+            if ($window -ne [IntPtr]::Zero -and $app.Responding) { break }
         }
-        if ($app.MainWindowHandle -eq 0 -or !$app.Responding) { throw 'No responsive GUI' }
-        if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) { throw 'GUI did not close' }
+        if ($window -eq [IntPtr]::Zero -or !$app.Responding) { throw 'No responsive GUI' }
+        Start-Sleep -Seconds 1
+        if (![PackageWindow]::Close($window)) { throw 'WM_CLOSE failed' }
+        if (!$app.WaitForExit(20000)) { throw 'GUI did not close' }
+        if ($app.ExitCode -ne 0) { throw "GUI exit code $($app.ExitCode)" }
     } finally { if (!$app.HasExited) { $app.Kill() } }
     Test-Config
     Write-Output "Verified LumaLink $Release GUI, licenses, settings and shortcut"

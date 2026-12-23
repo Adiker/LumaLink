@@ -77,7 +77,7 @@ Budowa archiwum wymaga czystego checkoutu, Pythona 3.11+, GNU tar i Cargo.
 Uruchom `python3 packaging/source.py`. Po rozpakowaniu archiwum zbuduj
 program poleceniem `cargo build --release --frozen` z zainstalowanym
 [toolchainem i bibliotekami systemowymi](building.md). Budowa AppImage
-dodatkowo pobiera dwa narzędzia według identyfikatorów i sprawdza ich SHA-256.
+dodatkowo używa rsvg-convert i pobiera dwa narzędzia według identyfikatorów i sprawdza ich SHA-256.
 
 Procedury testowe w packaging są przeznaczone dla jednorazowych maszyn
 lub kontenerów. Zmieniają wersję tylko w rozpakowanej kopii. Wersja

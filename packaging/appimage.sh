@@ -16,9 +16,10 @@ chmod +x "$temp/appimagetool"
 cargo build --frozen --release
 dir=$temp/LumaLink.AppDir
 bash packaging/install.sh appimage "$dir"
-cp packaging/lumalink.{desktop,svg} "$dir/"
+cp packaging/lumalink.desktop "$dir/"
+rsvg-convert -w 256 -h 256 packaging/lumalink.svg -o "$dir/lumalink.png"
 ln -s usr/bin/lumalink "$dir/AppRun"
-ln -s lumalink.svg "$dir/.DirIcon"
+ln -s lumalink.png "$dir/.DirIcon"
 version=$("$dir/AppRun" --version | cut -d' ' -f2)
 ARCH=x86_64 "$temp/appimagetool" --appimage-extract-and-run --runtime-file "$temp/type2-runtime" \
     --mksquashfs-opt=-processors --mksquashfs-opt=2 "$dir" "$dest/LumaLink-$version-x86_64.AppImage"
