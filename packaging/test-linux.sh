@@ -32,7 +32,7 @@ for artifact in "$@"; do
         *) exit 1 ;;
     esac
     cmp packaging/test-config.json "$config"
-    for file in COPYING LICENSES/LED_UNION-MIT.txt THIRD_PARTY_NOTICES.md COMPONENTS.tsv DEPENDENCIES.txt;do
+    for file in COPYING LICENSES/LED_UNION-MIT.txt THIRD_PARTY_NOTICES.md COMPONENTS.tsv ASSETS.tsv DEPENDENCIES.txt;do
         test -s "$licenses/$file"
     done
     version=$(awk -F '\t' 'NR==2 {print $2}' "$licenses/COMPONENTS.tsv")

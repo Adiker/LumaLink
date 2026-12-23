@@ -37,6 +37,11 @@ const DOCUMENTS: &[(&str, &str)] = &[
         "cfg_aliases",
         include_str!("../LICENSES/cfg_aliases-0.2.2-NOTICES.md"),
     ),
+    ("MPL 2.0 · Snui", include_str!("../LICENSES/MPL-2.0.txt")),
+    (
+        "OFL 1.1 · Fonty",
+        include_str!("../LICENSES/fonts-OFL-1.1.txt"),
+    ),
     ("Zależności", include_str!("../docs/license-baseline.tsv")),
     ("FemtoVG", include_str!("../docs/license-femtovg-delta.tsv")),
 ];

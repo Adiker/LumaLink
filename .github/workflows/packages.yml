@@ -2,7 +2,7 @@ name: Packages
 on:
   workflow_dispatch:
   push:
-    branches: [codex/stage17-packaging]
+    branches: [codex/stage17-packaging, codex/stage18-acceptance]
     tags: ['v*']
 
 permissions:

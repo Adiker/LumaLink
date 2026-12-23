@@ -21,6 +21,8 @@ if [[ $channel == deb ]];then
 else
     xvfb-run -a bash packaging/test-linux.sh appimage "$tmp"/*-rc.1-x86_64.AppImage "$tmp/LumaLink-$version-x86_64.AppImage"
     cp "$tmp/LumaLink-$version-x86_64.AppImage" "$out/"
+    bash packaging/runtime-sources.sh "$out"
 fi
 python3 packaging/components.py "$channel" "$tmp/info"
 cp "$tmp/info/COMPONENTS.tsv" "$out/"
+cp "$tmp/info/ASSETS.tsv" "$out/"

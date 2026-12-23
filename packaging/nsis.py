@@ -22,3 +22,4 @@ with tempfile.TemporaryDirectory() as tmp:
     sp.run(['makensis', ('/D' if sys.platform == 'win32' else '-D')+'VERSION='+version, 'installer.nsi'], cwd=stage, check=True)
     shutil.copyfile(stage/f'LumaLink-{version}-x64.exe', dest/f'LumaLink-{version}-x64.exe')
     shutil.copyfile(files/'COMPONENTS.tsv', dest/'COMPONENTS.tsv')
+    shutil.copyfile(files/'ASSETS.tsv', dest/'ASSETS.tsv')

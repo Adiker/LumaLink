@@ -32,3 +32,8 @@ uruchamia wzorzec graficzny z Etapu 02 bez uruchamiania Bluetooth.
 [Porównanie rendererów](docs/renderers.md) · [Budowanie i testy](docs/building.md) ·
 [Audyt zależności](docs/licensing.md) · [Noty autorów](THIRD_PARTY_NOTICES.md) ·
 [GPL-3.0-only](COPYING)
+
+## Odbiór wersji 0.1.0
+
+[Instrukcja użytkownika i rozwiązywanie problemów](docs/quickstart.md) ·
+[Odbiór próbnego wydania i procedura dla dewelopera](docs/release.md)

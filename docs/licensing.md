@@ -71,19 +71,38 @@ platformach. Dla i-slint-renderer-femtovg 1.19.1 wybieramy GPL-3.0-only.
 Przed dystrybucją sprawdzić także noty Khronos w źródłach khronos_api
 oraz generowanych powiązaniach OpenGL.
 
-## Otwarte przed dystrybucją
+## Etap 18 · Kontrola zawartości wydania Software
 
-- Wyjaśnić pochodzenie [fragmentu sctk-adwaita 0.10.1](https://github.com/PolyMeilex/sctk-adwaita/blob/d5f343c45c04d4a026db57f76760819b7325db00/src/lib.rs#L717-L725).
-  Komentarz wskazuje możliwy związek z MPL-2.0 mimo MIT w manifeście.
-  Przed wydaniem sprawdzić historię kodu i warunki jego wykorzystania
-  albo wybrać wersję z wyjaśnionym pochodzeniem.
-- Sprawdzić faktycznie dołączone fonty Cantarell i Inter, ich noty OFL,
-  pliki XML protokołów Wayland, kod wygenerowany oraz kopie bibliotek
-  systemowych, w tym D-Bus. Uzupełnić teksty licencji i autorstwo
-  odpowiednio do zawartości każdej paczki.
-- Porównać artefakty ze źródłami, dołączyć wymagane noty i zapewnić
-  dostęp do odpowiadających źródeł oraz instrukcji budowy. Kontrola
-  deklaracji Cargo nie rozstrzyga warunków dystrybucji plików.
+- Komentarz w [sctk-adwaita](https://github.com/PolyMeilex/sctk-adwaita/blob/d5f343c45c04d4a026db57f76760819b7325db00/src/lib.rs#L717-L725)
+  pojawił się w historii [ac7674a](https://github.com/PolyMeilex/sctk-adwaita/commit/ac7674aea248daa8f52c9e5b739b3f78cf59c82c).
+  Porównano układ rysowania z [rectangle.rs ze Snui](https://gitlab.com/snakedye/snui/-/blob/7a7be859cebe7af4e6bbb02d5a0950b53615e771/src/widgets/shapes/rectangle.rs).
+  Nie da się wywnioskować dokładnej rewizji zapożyczenia z komentarza.
+  Zachowujemy MIT i stosujemy ostrożnie MPL 2.0 do pliku lib.rs. W badanym
+  Snui nie znaleziono oddzielnego zastrzeżenia Exhibit B poza wzorem
+  w licencji. Zostawiamy plik źródłowy bez zmian, z dostępem do niego
+  w archiwum. Zobacz [MPL §§3.1–3.4](https://www.mozilla.org/en-US/MPL/2.0/).
+- Wykrywanie fontów porównuje kompletne bajty TTF. Cantarell jest
+  w trzech programach Linux. Inter jest w archiwum źródeł. Test nie
+  wykrywa podzbiorów ani przekształconych fontów. Zachowano noty z metadanych
+  obu fontów, deklarację Slint i [OFL](https://openfontlicense.org/open-font-license-official-text/).
+- Dla powiązań generowanych z XML dołączamy wszystkie dostępne sekcje
+  copyright z wayland-client i wayland-protocols w grafie Linux. Jest to
+  nadzbiór użytych interfejsów. fullscreen-shell.xml w plasma nie ma
+  takiej sekcji. Pozostaje w vendor z licencją pakietu.
+- Wykaz dynamicznych zależności ELF wskazuje systemowe D-Bus i Fontconfig.
+  DEB i Arch deklarują je w zależnościach. AppImage nie zawiera kopii BlueZ
+  ani tych bibliotek. NSIS wymaga bibliotek Windows i VCRUNTIME140.dll.
+- [Skrypt linkowania runtime](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/src/runtime/Makefile)
+  wskazuje dodatkowe biblioteki statyczne. ASSETS.tsv wymienia je osobno.
+  Nie przypisujemy domyślnych wersji pakietom Alpine, których wersji upstream
+  nie przypiął. Dołączamy teksty licencji oraz osobne archiwa runtime,
+  libfuse i squashfuse. Rozpakuj je, zastosuj poprawkę do libfuse zgodnie
+  z scripts/common/install-dependencies.sh i odtwórz runtime według BUILD.md.
+  Użyj własnego runtime z opcją --runtime-file programu appimagetool.
+  Przed publikacją potwierdź możliwość ponownego linkowania zmienionej
+  libfuse z konkretnym zestawem wejść. Sam wykaz nie dowodzi odtwarzalności
+  statycznego runtime. Podobnie podpis i licencja instalatora nie są
+  potwierdzeniem uprawnień do wszystkich zasobów.
 
 ## Zmiana w Etapie 11
 

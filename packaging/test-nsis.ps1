@@ -58,6 +58,13 @@ public static class PackageWindow {
         }
         return IntPtr.Zero;
     }
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr Ping(IntPtr h, uint msg, IntPtr w, IntPtr l,
+        uint flags, uint timeout, out IntPtr result);
+    public static bool Ready(IntPtr h) {
+        IntPtr result;
+        return Ping(h, 0, IntPtr.Zero, IntPtr.Zero, 2, 500, out result) != IntPtr.Zero;
+    }
     public static bool Close(IntPtr handle) {
         return PostMessage(handle, 0x0010, IntPtr.Zero, IntPtr.Zero);
     }
@@ -75,7 +82,7 @@ function Test-Install([string]$Release) {
     if ((Get-ItemProperty $key).DisplayVersion -ne $Release) { throw 'Version mismatch' }
     if (!(Test-Path $link)) { throw 'Missing shortcut' }
     if ((& "$dir\lumalink.exe" --version) -ne "LumaLink $Release") { throw 'Wrong binary' }
-    foreach ($name in @('COPYING','LICENSES\LED_UNION-MIT.txt','THIRD_PARTY_NOTICES.md','COMPONENTS.tsv','DEPENDENCIES.txt')) {
+    foreach ($name in @('COPYING','LICENSES\LED_UNION-MIT.txt','THIRD_PARTY_NOTICES.md','COMPONENTS.tsv','ASSETS.tsv','DEPENDENCIES.txt')) {
         if ((Get-Item "$dir\$name").Length -lt 50) { throw "Missing $name" }
     }
     $app = Start-Process "$dir\lumalink.exe" -NoNewWindow -PassThru
@@ -96,6 +103,33 @@ function Test-Install([string]$Release) {
     Test-Config
     Write-Output "Verified LumaLink $Release GUI, licenses, settings and shortcut"
 }
+function Measure-Installed {
+    $samples = foreach ($mode in @('fresh', 'known')) {
+        for ($i = 0; $i -le 30; $i++) {
+            if ($mode -eq 'fresh') { Remove-Item $file -ErrorAction SilentlyContinue }
+            else { Copy-Item test-config.json $file -Force }
+            if ($mode -eq 'fresh' -and (Test-Path $file)) { throw 'Config still present' }
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $app = Start-Process "$dir\lumalink.exe" -NoNewWindow -PassThru
+            try {
+                do {
+                    if ($app.HasExited -or $clock.ElapsedMilliseconds -gt 10000) { throw 'Startup failed' }
+                    Start-Sleep -Milliseconds 5
+                    $h = [PackageWindow]::Find($app.Id)
+                } until ($h -ne [IntPtr]::Zero -and [PackageWindow]::Ready($h))
+                $ms = [Math]::Round($clock.Elapsed.TotalMilliseconds, 3)
+                if ($i -gt 0) { [pscustomobject]@{mode=$mode; run=$i; responsive_ms=$ms} }
+                Start-Sleep -Milliseconds 250
+                if (![PackageWindow]::Close($h) -or !$app.WaitForExit(10000) -or $app.ExitCode -ne 0) {
+                    throw 'Startup measurement failed to close'
+                }
+            } finally { if (!$app.HasExited) { $app.Kill() } }
+            if ($mode -eq 'known') { Test-Config }
+        }
+    }
+    $samples | ConvertTo-Json | Set-Content "$PSScriptRoot\startup.json" -Encoding utf8
+    Write-Output "Verified $($samples.Count) warm starts"
+}
 function Remove-Installation {
     Invoke-Setup "$dir\Uninstall.exe"
     foreach ($path in @($dir, $key, $link)) {
@@ -110,6 +144,7 @@ Test-Install "$Version-rc.1"
 Test-Install $Version
 Remove-Installation
 Test-Install $Version
+Measure-Installed
 Remove-Installation
 Write-Output 'Verified uninstall, reinstall and retained settings'
 Stop-Transcript | Out-Null

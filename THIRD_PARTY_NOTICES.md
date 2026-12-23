@@ -46,3 +46,24 @@ W Etapie 06 przeniesiono reguły kodowania z `fff0.ts` i `types.ts`
 do [kodera Rust](src/protocol/fff0/encoder.rs). Z `effects.ts` tej samej
 rewizji LED_UNION wygenerowano [katalogi Rust](src/protocol/catalog_data.rs)
 z oryginalnymi nazwami, grupami, kolejnością i identyfikatorami.
+
+## Zasoby i generatory
+
+- Cantarell Regular 0.05 jest osadzony przez sctk-adwaita na Linuksie.
+  Inter Variable 4.001 występuje w źródłach i-slint-common. Oba fonty
+  pozostają na [SIL OFL 1.1](LICENSES/fonts-OFL-1.1.txt).
+- sctk-adwaita 0.10.1 Bartłomieja Maryńczaka ma deklarację MIT.
+  Dla src/lib.rs z funkcją rounded_headerbar_shape zachowujemy również
+  [MPL 2.0](LICENSES/MPL-2.0.txt) ze względu na kod Snui Bryana Ndjeutchy.
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+  Źródło znajduje się w vendor/sctk-adwaita-0.10.1/src/lib.rs
+  w archiwum lumalink-0.1.0.tar.gz towarzyszącym pakietom.
+- W pakietach ASSETS.tsv uzupełnia COMPONENTS.tsv. DEPENDENCIES.txt
+  zawiera m.in. noty autorów definicji XML protokołów Wayland na Linuksie.
+- Tylko AppImage używa type2-runtime. Jego źródła, źródła squashfuse
+  oraz libfuse 3.15.0 z poprawką w patches/libfuse/mount.c.diff w archiwum
+  runtime są dostępne obok obrazu. Biblioteka libfuse pozostaje na LGPL 2.1.
+  Tekst licencji i pozostałe noty są w DEPENDENCIES.txt wewnątrz obrazu.
+  Można przebudować i podmienić runtime we własnym obrazie.

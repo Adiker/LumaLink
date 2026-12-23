@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Stage component records and attribution from the vendored release tree."""
+import sys
+sys.dont_write_bytecode = True
+from assets import record_assets
 import argparse
 import csv
 import json
@@ -25,6 +28,7 @@ version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
 rev = (out/'REVISION').read_text().strip()
 items = [('lumalink', version, args.channel, 'GPL-3.0-only', rev, 'COPYING')]
 seen = set()
+dependencies = []
 with (out/'DEPENDENCIES.txt').open('w', encoding='utf-8', newline='\n') as notices:
     def include(path):
         data = path.read_bytes()
@@ -41,6 +45,7 @@ with (out/'DEPENDENCIES.txt').open('w', encoding='utf-8', newline='\n') as notic
             continue
         name, ver = row['package'], row['version']
         root = Path('vendor')/f'{name}-{ver}'
+        dependencies.append(root)
         checksum = checksums[name, ver]
         if json.loads((root/'.cargo-checksum.json').read_text())['package'] != checksum:
             raise SystemExit(f'Wrong source for {root}')
@@ -55,6 +60,7 @@ with (out/'DEPENDENCIES.txt').open('w', encoding='utf-8', newline='\n') as notic
         for path in paths:
             include(path)
         items.append((name,ver,role,row['license'],checksum,'DEPENDENCIES.txt'))
+    record_assets(args.channel, out, notices, include, dependencies)
     if args.channel == 'appimage':
         include(Path('packaging/notices/AppImage-runtime-MIT'))
         items.append(('type2-runtime','fedfad51acc2860b2916a1eef32ba4a500ff31ef','runtime','MIT',

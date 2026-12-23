@@ -14,16 +14,16 @@ plikach wskazuje commit, z którego zbudowano program. Okno „Licencje i kod
   automatycznie przez GitHub z samego tagu nie zawiera vendor.
 - `aur`, `appimage`, `deb` i `nsis` są niezależnymi zadaniami po
   weryfikacji wspólnych źródeł. Każde zwraca własny plik SHA256SUMS,
-  COMPONENTS.tsv oraz pakiet. Po rozpakowaniu artefaktu sprawdź sumy
+  COMPONENTS.tsv, ASSETS.tsv oraz pakiet. Po rozpakowaniu artefaktu sprawdź sumy
   w jego katalogu przez `sha256sum -c SHA256SUMS` (na Windows w Git Bash).
 - W wykazie R oznacza graf wykonawczy, B zależności narzędzi budowy.
   Nazwy, wersje i deklaracje pochodzą ze sprawdzanej tabeli Software.
   Sumy pakietów Cargo odpowiadają Cargo.lock i metadanym vendora.
   DEPENDENCIES.txt zbiera teksty licencji z pakietów i dodatkowe noty.
   Biblioteki dostarczane przez system pozostają jego zależnościami.
-  Nie jest to analiza zawartości binarnej. [Otwarte kwestie
-  licencyjne](licensing.md#otwarte-przed-dystrybucją) wymagają osobnego
-  rozstrzygnięcia przed wydaniem publicznym.
+  [Kontrola pakietów](licensing.md) obejmuje też fonty, XML i runtime.
+  AppImage ma trzy dodatkowe archiwa źródłowe. NSIS zawiera startup.json
+  obok instalatora. [Odbiór](release.md) opisuje interpretację wyników.
 
 ## Instalacja i aktualizacja
 
