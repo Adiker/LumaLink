@@ -8,7 +8,16 @@ if ($identity.Name -notlike '*\LumaLinkTest' -or
     [Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Requires the disposable standard account'
 }
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+# Start-Process -Credential can inherit runneradmin's environment even with
+# -LoadUserProfile. Resolve the profile associated with the actual token.
+$sid = $identity.User.Value
+$profileKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
+$env:USERPROFILE = (Get-ItemProperty $profileKey).ProfileImagePath
+$env:USERNAME = 'LumaLinkTest'
+$env:HOMEDRIVE = $env:USERPROFILE.Substring(0, 2)
+$env:HOMEPATH = $env:USERPROFILE.Substring(2)
+$env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
+$env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
 $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
 New-Item $env:TEMP -ItemType Directory -Force | Out-Null
 Write-Output 'Verified standard user token'
@@ -21,7 +30,9 @@ $dir = Join-Path $env:LOCALAPPDATA 'Programs\LumaLink'
 $settings = Join-Path $env:LOCALAPPDATA 'LumaLink'
 $file = Join-Path $settings 'config.json'
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LumaLink'
-$link = Join-Path ([Environment]::GetFolderPath('Programs')) 'LumaLink.lnk'
+$programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+New-Item $programs -ItemType Directory -Force | Out-Null
+$link = Join-Path $programs 'LumaLink.lnk'
 foreach ($path in @($dir, $settings, $key, $link)) {
     if (Test-Path $path) { throw "Pre-existing path $path" }
 }
