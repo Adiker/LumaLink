@@ -43,7 +43,8 @@ def main():
                cwd=folder, check=True)
     with archive.open('rb') as stream:
         checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
-    (dest/'SHA256SUMS').write_text(f'{checksum}  {archive.name}\n')
+    (dest/'SHA256SUMS').write_text(f'{checksum}  {archive.name}\n'+hashlib.sha256(Path('CHANGELOG.md').read_bytes()).hexdigest()+'  CHANGELOG.md\n')
+    shutil.copyfile('CHANGELOG.md', dest/'CHANGELOG.md')
     print(rev, archive.name, checksum)
 
 

@@ -8,7 +8,7 @@ plikach wskazuje commit, z którego zbudowano program. Okno „Licencje i kod
 
 ## Zawartość
 
-- `source` zawiera archiwum `lumalink-<wersja>.tar.gz` oraz SHA256SUMS.
+- `source` zawiera archiwum `lumalink-<wersja>.tar.gz`, CHANGELOG.md i SHA256SUMS.
   Obejmuje Cargo.lock, katalog vendor z pakietami Cargo, konfigurację
   źródeł offline, skrypty budowy, testy, UI i noty. Archiwum utworzone
   automatycznie przez GitHub z samego tagu nie zawiera vendor.
@@ -85,4 +85,6 @@ lub kontenerów. Zmieniają wersję tylko w rozpakowanej kopii. Wersja
 wersji, uruchomienie obu plików wykonywalnych, odczyt not i usunięcie.
 Konfigurację testową porównuje się bajtowo lub przez SHA-256. Próba nie
 obejmuje migracji historycznego formatu ustawień. NSIS dodatkowo instaluje
-program ponownie. Weryfikacja fizycznego BLE wymaga radia i kontrolera.
+program ponownie. Na jednorazowej maszynie Windows CI tworzy tymczasowe
+konto standardowe do próby NSIS i sprawdza diagnostykę braku aktywnego
+adaptera przez ble_probe. Weryfikacja fizycznego BLE wymaga radia i kontrolera.

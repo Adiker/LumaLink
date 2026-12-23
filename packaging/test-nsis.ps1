@@ -1,7 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-only
 param([string]$Artifacts, [string]$Version)
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Requires a disposable Windows runner' }
+Set-Location $PSScriptRoot
+Start-Transcript -Path "$PSScriptRoot\result.log" -Append | Out-Null
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+if ($identity.Name -notlike '*\LumaLinkTest' -or
+    [Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Requires the disposable standard account'
+}
+$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+$env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+New-Item $env:TEMP -ItemType Directory -Force | Out-Null
+Write-Output 'Verified standard user token'
+$diagnostic = & .\ble_probe.exe 2>&1 | Out-String
+if ($LASTEXITCODE -ne 1 -or $diagnostic -notmatch 'Brak aktywnego adaptera Bluetooth') {
+    throw "Unexpected radio diagnostic $diagnostic"
+}
+Write-Output 'Verified missing Bluetooth adapter via WinRT'
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\LumaLink'
 $settings = Join-Path $env:LOCALAPPDATA 'LumaLink'
 $file = Join-Path $settings 'config.json'
@@ -78,10 +93,12 @@ function Remove-Installation {
     Test-Config
 }
 New-Item -ItemType Directory $settings | Out-Null
-Copy-Item packaging/test-config.json $file
+Copy-Item test-config.json $file
 $hash = (Get-FileHash $file).Hash
 Test-Install "$Version-rc.1"
 Test-Install $Version
 Remove-Installation
 Test-Install $Version
 Remove-Installation
+Write-Output 'Verified uninstall, reinstall and retained settings'
+Stop-Transcript | Out-Null
