@@ -35,11 +35,11 @@ def record_assets(channel, out, notices, include, dependencies):
     if channel == 'appimage':
         for path in sorted(Path('packaging/notices/runtime').glob('*.txt')):
             include(path)
-        # Source versions for Alpine system packages are not pinned upstream.
+        # Upstream x86_64 build job 118293253809. See docs/licensing.md.
         for name, license_id in [('libfuse 3.15.0', 'LGPL-2.1-only'),
                                  ('squashfuse 0.5.2', 'BSD-2-Clause'),
-                                 ('musl', 'MIT'), ('mimalloc', 'MIT'),
-                                 ('libzstd', 'BSD-3-Clause'), ('zlib', 'Zlib')]:
+                                 ('musl 1.2.5-r11', 'MIT'), ('mimalloc 2.1.7-r0', 'MIT'),
+                                 ('libzstd 1.5.6-r2', 'BSD-3-Clause'), ('zlib 1.3.2-r1', 'Zlib')]:
             rows.append((name, 'type2-runtime link input', license_id, 'see type2-runtime'))
     with (out/'ASSETS.tsv').open('w', encoding='utf-8', newline='') as stream:
         writer = csv.writer(stream, delimiter='\t', lineterminator='\n')

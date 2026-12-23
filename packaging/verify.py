@@ -48,6 +48,11 @@ def verify(root, revision, work):
     check(digest(src/'CHANGELOG.md') == digest(root/'source/CHANGELOG.md'), 'Wrong notes')
     sp.run(['cargo', 'metadata', '--format-version=1', '--frozen'], cwd=src,
            check=True, stdout=sp.DEVNULL)
+    inputs = (src/'packaging/runtime-sources.sh').read_text()
+    sources = re.findall(r'^[ ]+(\S+\.tar\.\w+) ([a-f0-9]{64})$', inputs, re.M)
+    check(len(sources) == 7, 'Incomplete runtime source declarations')
+    for name, checksum in sources:
+        check(digest(root/'appimage'/name) == checksum, name)
     for recipe in ['PKGBUILD', '.SRCINFO']:
         text = (root/'aur'/recipe).read_text()
         check(archive.name in text and digest(archive) in text, recipe)

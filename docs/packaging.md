@@ -22,7 +22,7 @@ plikach wskazuje commit, z którego zbudowano program. Okno „Licencje i kod
   DEPENDENCIES.txt zbiera teksty licencji z pakietów i dodatkowe noty.
   Biblioteki dostarczane przez system pozostają jego zależnościami.
   [Kontrola pakietów](licensing.md) obejmuje też fonty, XML i runtime.
-  AppImage ma trzy dodatkowe archiwa źródłowe. NSIS zawiera startup.json
+  AppImage ma siedem dodatkowych archiwa źródłowe. NSIS zawiera startup.json
   obok instalatora. [Odbiór](release.md) opisuje interpretację wyników.
 
 ## Instalacja i aktualizacja

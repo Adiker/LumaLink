@@ -94,9 +94,10 @@ oraz generowanych powiązaniach OpenGL.
   ani tych bibliotek. NSIS wymaga bibliotek Windows i VCRUNTIME140.dll.
 - [Skrypt linkowania runtime](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/src/runtime/Makefile)
   wskazuje dodatkowe biblioteki statyczne. ASSETS.tsv wymienia je osobno.
-  Nie przypisujemy domyślnych wersji pakietom Alpine, których wersji upstream
-  nie przypiął. Dołączamy teksty licencji oraz osobne archiwa runtime,
-  libfuse i squashfuse. Rozpakuj je, zastosuj poprawkę do libfuse zgodnie
+  Wersje pakietów Alpine pochodzą z [logu x86-64](https://github.com/AppImage/type2-runtime/actions/runs/39320578745/job/118293253809).
+  Dołączamy teksty licencji oraz archiwa źródeł runtime, libfuse, squashfuse,
+  musl, zlib, zstd i mimalloc. Archiwa projektów bazowych nie są kopiami
+  pakietów dystrybucji z przyrostkami -rN. Rozpakuj je, zastosuj poprawkę do libfuse zgodnie
   z scripts/common/install-dependencies.sh i odtwórz runtime według BUILD.md.
   Użyj własnego runtime z opcją --runtime-file programu appimagetool.
   Przed publikacją potwierdź możliwość ponownego linkowania zmienionej
