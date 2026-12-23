@@ -21,7 +21,7 @@ jobs:
           cargo test --locked
           python3 scripts/check_licenses.py
           python3 packaging/source.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: source
           path: target/source/
@@ -93,7 +93,7 @@ jobs:
           sha256sum * >SHA256SUMS
           if test -f .SRCINFO; then sha256sum .SRCINFO >>SHA256SUMS; fi
           sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ matrix.channel }}
           path: out/
