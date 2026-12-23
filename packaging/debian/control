@@ -1,0 +1,14 @@
+Source: lumalink
+Section: utils
+Priority: optional
+Maintainer: LumaLink contributors <Adiker@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), pkg-config, libdbus-1-dev, libfontconfig1-dev, python3 (>= 3.11)
+Standards-Version: 4.7.0
+Homepage: https://github.com/Adiker/LumaLink
+Rules-Requires-Root: no
+
+Package: lumalink
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, bluez, dbus, libfontconfig1, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0, libwayland-cursor0, libwayland-egl1, fonts-dejavu-core
+Description: Desktop controller for Bluetooth Low Energy lights
+ Control compatible fff0 devices, groups and local scenes with BlueZ.

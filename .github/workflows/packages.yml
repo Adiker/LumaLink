@@ -1,0 +1,101 @@
+name: Packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/stage17-packaging]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev libfontconfig1-dev
+          cargo test --locked
+          python3 scripts/check_licenses.py
+          python3 packaging/source.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f3646cd9
+        with:
+          name: source
+          path: target/source/
+          compression-level: 0
+
+  package:
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { channel: aur, os: ubuntu-24.04 }
+          - { channel: deb, os: ubuntu-24.04 }
+          - { channel: appimage, os: ubuntu-24.04 }
+          - { channel: nsis, os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    env:
+      CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: source
+      - name: Verify and unpack source
+        shell: bash
+        run: |
+          sha256sum -c SHA256SUMS
+          mkdir source out
+          tar -xzf lumalink-*.tar.gz --strip-components=1 -C source
+          test "$(cat source/REVISION)" = "$GITHUB_SHA"
+      - name: Build and verify AUR recipe in Arch
+        if: matrix.channel == 'aur'
+        run: |
+          docker build -t lumalink-arch - <source/packaging/Arch.Dockerfile
+          docker run --rm -v "$PWD:/test" -w /test lumalink-arch bash source/packaging/arch-test.sh lumalink-*.tar.gz out
+      - name: Install Linux dependencies
+        if: matrix.channel == 'deb' || matrix.channel == 'appimage'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debhelper libdbus-1-dev libfontconfig1-dev libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libwayland-cursor0 fonts-dejavu-core xvfb xauth xdotool desktop-file-utils
+      - name: Build and verify Linux package
+        if: matrix.channel == 'deb' || matrix.channel == 'appimage'
+        working-directory: source
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/build"
+          bash packaging/ubuntu-test.sh "$CHANNEL" ../out
+      - name: Build and verify NSIS on Windows
+        if: matrix.channel == 'nsis'
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!(Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y }
+            $env:PATH += ";${env:ProgramFiles(x86)}\NSIS"
+          }
+          python scripts/check_licenses.py
+          foreach ($kind in @('rc','release')) {
+            $version = python packaging/fixture.py $kind
+            cargo build --frozen --release
+            python packaging/nsis.py target/release/lumalink.exe ../out
+          }
+          ./packaging/test-nsis.ps1 (Resolve-Path ../out) $version
+      - name: Generate checksums
+        shell: bash
+        working-directory: out
+        run: |
+          rm -f LumaLink-*-rc.1-x64.exe
+          sha256sum * >SHA256SUMS
+          if test -f .SRCINFO; then sha256sum .SRCINFO >>SHA256SUMS; fi
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f3646cd9
+        with:
+          name: ${{ matrix.channel }}
+          path: out/
+          include-hidden-files: true
+          if-no-files-found: error

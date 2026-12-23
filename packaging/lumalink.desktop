@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LumaLink
+Comment=Control Bluetooth Low Energy lights
+Exec=lumalink
+Icon=lumalink
+Terminal=false
+Categories=Utility;
