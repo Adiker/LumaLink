@@ -41,7 +41,7 @@ jobs:
     env:
       CHANNEL: ${{ matrix.channel }}
     steps:
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: source
       - name: Verify and unpack source
@@ -60,7 +60,7 @@ jobs:
         if: matrix.channel == 'deb' || matrix.channel == 'appimage'
         run: |
           sudo apt-get update
-          sudo apt-get install -y debhelper libdbus-1-dev libfontconfig1-dev libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libwayland-cursor0 fonts-dejavu-core xvfb xauth xdotool desktop-file-utils
+          sudo apt-get install -y build-essential pkg-config debhelper libdbus-1-dev libfontconfig1-dev libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libwayland-cursor0 fonts-dejavu-core xvfb xauth xdotool desktop-file-utils
       - name: Build and verify Linux package
         if: matrix.channel == 'deb' || matrix.channel == 'appimage'
         working-directory: source

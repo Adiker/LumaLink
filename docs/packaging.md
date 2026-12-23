@@ -1,0 +1,88 @@
+# Etap 17 · Pakiety LumaLink
+
+[Packages](../.github/workflows/packages.yml) przygotowuje pliki do testów dla
+x86-64 z rendererem Software. Workflow nie tworzy wydania i nie wysyła
+PKGBUILD do AUR. Identyfikator `REVISION` w źródłach i zainstalowanych
+plikach wskazuje commit, z którego zbudowano program. Okno „Licencje i kod
+źródłowy” pokazuje ten sam identyfikator w adresie repozytorium.
+
+## Zawartość
+
+- `source` zawiera archiwum `lumalink-<wersja>.tar.gz` oraz SHA256SUMS.
+  Obejmuje Cargo.lock, katalog vendor z pakietami Cargo, konfigurację
+  źródeł offline, skrypty budowy, testy, UI i noty. Archiwum utworzone
+  automatycznie przez GitHub z samego tagu nie zawiera vendor.
+- `aur`, `appimage`, `deb` i `nsis` są niezależnymi zadaniami po
+  weryfikacji wspólnych źródeł. Każde zwraca własny plik SHA256SUMS,
+  COMPONENTS.tsv oraz pakiet. Po rozpakowaniu artefaktu sprawdź sumy
+  w jego katalogu przez `sha256sum -c SHA256SUMS` (na Windows w Git Bash).
+- W wykazie R oznacza graf wykonawczy, B zależności narzędzi budowy.
+  Nazwy, wersje i deklaracje pochodzą ze sprawdzanej tabeli Software.
+  Sumy pakietów Cargo odpowiadają Cargo.lock i metadanym vendora.
+  DEPENDENCIES.txt zbiera teksty licencji z pakietów i dodatkowe noty.
+  Biblioteki dostarczane przez system pozostają jego zależnościami.
+  Nie jest to analiza zawartości binarnej. [Otwarte kwestie
+  licencyjne](licensing.md#otwarte-przed-dystrybucją) wymagają osobnego
+  rozstrzygnięcia przed wydaniem publicznym.
+
+## Instalacja i aktualizacja
+
+**Arch Linux.** Sprawdź PKGBUILD i .SRCINFO. Do próby przed wydaniem
+umieść zweryfikowane archiwum z zadania source obok PKGBUILD.
+Uruchom `makepkg -si` jako zwykły użytkownik albo zainstaluj gotowy
+pakiet przez `sudo pacman -U ./lumalink-0.1.0-1-x86_64.pkg.tar.zst`.
+Przy aktualizacji użyj nowszego pakietu. Usuwanie przez
+`sudo pacman -R lumalink`. Receptura wskazuje przyszły zasób wydania
+w GitHub Releases. Adres zacznie działać po publikacji odpowiedniego pliku.
+
+**Ubuntu 24.04 amd64.** Zainstaluj przez
+`sudo apt install ./lumalink_0.1.0_amd64.deb`. Tak samo zainstaluj
+nowszą wersję. Usuń przez `sudo apt remove lumalink`. Zależności ustala
+dh_shlibdeps wraz z listą bibliotek ładowanych dynamicznie i BlueZ.
+DEB i pakiet Arch dodają ikonę, wpis menu oraz polecenie `lumalink`.
+Teksty licencji znajdują się w `/usr/share/licenses/lumalink`.
+
+**AppImage.** Bazą kompilacji jest Ubuntu 24.04. Aplikacja korzysta z
+systemowych D-Bus, Fontconfig, bibliotek pulpitu i usługi BlueZ.
+Po rozpakowaniu artefaktu nadaj prawa wykonywania. Instalacja lub
+aktualizacja przy zamkniętym programie w wybranym katalogu użytkownika:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+install -m755 LumaLink-0.1.0-x86_64.AppImage "$HOME/.local/bin/LumaLink.new"
+mv -f "$HOME/.local/bin/LumaLink.new" "$HOME/.local/bin/LumaLink.AppImage"
+"$HOME/.local/bin/LumaLink.AppImage"
+```
+
+Bez FUSE dodaj `--appimage-extract-and-run`. Aby przeczytać komplet
+not, uruchom z pustego katalogu z opcją `--appimage-extract` i otwórz
+`squashfs-root/usr/share/licenses/lumalink`. Odinstalowanie polega na
+usunięciu zainstalowanego pliku AppImage. Usuń też własną kopię
+rozpakowaną do inspekcji, jeśli została utworzona.
+
+**Windows x64.** Uruchom `LumaLink-0.1.0-x64.exe`. Instalator NSIS
+żąda poziomu użytkownika i tworzy skrót w menu Start. Pliki oraz
+licencje znajdują się w `%LOCALAPPDATA%\Programs\LumaLink`.
+Przed aktualizacją zamknij LumaLink i uruchom nowszy instalator.
+Usuń z poziomu ustawień aplikacji Windows lub przez Uninstall.exe.
+Pakiet testowy nie ma podpisu Authenticode.
+
+Konfiguracja pozostaje poza katalogiem instalacji. Linux używa
+`$XDG_CONFIG_HOME/lumalink/config.json` lub `~/.config/lumalink/config.json`,
+a Windows `%LOCALAPPDATA%\LumaLink\config.json`.
+
+## Powtórzenie odbioru
+
+Budowa archiwum wymaga czystego checkoutu, Pythona 3.11+, GNU tar i Cargo.
+Uruchom `python3 packaging/source.py`. Po rozpakowaniu archiwum zbuduj
+program poleceniem `cargo build --release --frozen` z zainstalowanym
+[toolchainem i bibliotekami systemowymi](building.md). Budowa AppImage
+dodatkowo pobiera dwa narzędzia według identyfikatorów i sprawdza ich SHA-256.
+
+Procedury testowe w packaging są przeznaczone dla jednorazowych maszyn
+lub kontenerów. Zmieniają wersję tylko w rozpakowanej kopii. Wersja
+`0.1.0-rc.1` to próbka utworzona z tych samych źródeł. Test obejmuje zmianę
+wersji, uruchomienie obu plików wykonywalnych, odczyt not i usunięcie.
+Konfigurację testową porównuje się bajtowo lub przez SHA-256. Próba nie
+obejmuje migracji historycznego formatu ustawień. NSIS dodatkowo instaluje
+program ponownie. Weryfikacja fizycznego BLE wymaga radia i kontrolera.

@@ -18,6 +18,7 @@ Etap 13 dodaje [grupy i wielokrotny wybór urządzeń](docs/groups.md).
 Etap 14 udostępnia [sceny lokalne i selektywne ponawianie](docs/scenes.md).
 Etap 15 zawiera [wyniki F6 na Linuksie i procedurę próby na Windows](docs/f6.md).
 Etap 16 dokumentuje [budżety pamięci, CPU i czasu startu](docs/budgets.md).
+Etap 17 dodaje [pakiety AUR, AppImage, DEB i NSIS oraz archiwum źródeł](docs/packaging.md).
 
 ```sh
 cargo run --release --locked

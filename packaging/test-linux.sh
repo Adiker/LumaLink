@@ -8,7 +8,7 @@ if [[ $EUID -ne 0 ]];then elevate=sudo;fi
 shift
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export XDG_CONFIG_HOME=$tmp/config
+export XDG_CONFIG_HOME=$tmp/config SLINT_SCALE_FACTOR=1
 mkdir -p "$XDG_CONFIG_HOME/lumalink" "$tmp/bin"
 config=$XDG_CONFIG_HOME/lumalink/config.json
 cp packaging/test-config.json "$config"
@@ -49,10 +49,12 @@ for artifact in "$@"; do
     kill -0 "$pid"
     xdotool windowfocus "$win"
     xdotool getwindowgeometry "$win"
-    xdotool windowclose "$win"
+    # Xvfb has no window manager. Use the application's own Close button.
+    sleep .5
+    xdotool mousemove --window "$win" 1130 752 click 1
     for _ in {1..50};do kill -0 "$pid" 2>/dev/null || break; sleep .1;done
     if kill -0 "$pid" 2>/dev/null;then kill "$pid";exit 1;fi
-    wait "$pid" || true
+    wait "$pid"
     cmp packaging/test-config.json "$config"
     echo "Verified $channel $version"
 done

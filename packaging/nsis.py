@@ -19,6 +19,6 @@ with tempfile.TemporaryDirectory() as tmp:
     commands = [f'Delete "$INSTDIR\\{PureWindowsPath(p.relative_to(files))}"'
                 for p in sorted(files.rglob('*')) if p.is_file()]
     (stage/'remove.nsh').write_text('\n'.join(commands)+'\n')
-    sp.run(['makensis', '-DVERSION='+version, 'installer.nsi'], cwd=stage, check=True)
+    sp.run(['makensis', ('/D' if sys.platform == 'win32' else '-D')+'VERSION='+version, 'installer.nsi'], cwd=stage, check=True)
     shutil.copyfile(stage/f'LumaLink-{version}-x64.exe', dest/f'LumaLink-{version}-x64.exe')
     shutil.copyfile(files/'COMPONENTS.tsv', dest/'COMPONENTS.tsv')

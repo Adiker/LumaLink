@@ -25,6 +25,6 @@ runuser -u builder -- env CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" CARGO_TARGET
         (cd "$variant-recipe"; makepkg --clean --noconfirm)
     done
 ' bash "$folder"
-xvfb-run -a bash packaging/test-linux.sh aur "$folder-rc.1-recipe"/*.pkg.tar.zst "$folder-recipe"/*.pkg.tar.zst
-cp "$folder-recipe"/{PKGBUILD,.SRCINFO,*.pkg.tar.zst} "$out/"
-bsdtar -xOf "$out"/*.pkg.tar.zst usr/share/licenses/lumalink/COMPONENTS.tsv >"$out/COMPONENTS.tsv"
+xvfb-run -a bash packaging/test-linux.sh aur "$folder-rc.1-recipe"/lumalink-[0-9]*.pkg.tar.zst "$folder-recipe"/lumalink-[0-9]*.pkg.tar.zst
+cp "$folder-recipe"/{PKGBUILD,.SRCINFO,lumalink-[0-9]*.pkg.tar.zst} "$out/"
+bsdtar -xOf "$out"/lumalink-[0-9]*.pkg.tar.zst usr/share/licenses/lumalink/COMPONENTS.tsv >"$out/COMPONENTS.tsv"
