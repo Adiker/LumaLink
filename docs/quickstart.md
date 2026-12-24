@@ -1,21 +1,50 @@
 # Pierwsze uruchomienie LumaLink
 
+[README po polsku](../README.pl.md) · [English](quickstart.en.md) · [Dokumentacja](README.md)
+
+## Zmień język
+
+Na górnym pasku obok motywu wybierz **Polski** lub **English**. Język
+zmienia się od razu, także podczas połączenia. LumaLink zapamięta wybór,
+o ile konfiguracja pozwala na zapis. Wcześniejsze zdarzenia zachowają
+oryginalne brzmienie. Jeśli nie widzisz listy języków, [zaktualizuj aplikację](packaging.md) do wersji 0.2.0 lub nowszej.
+
+## Wybierz motyw
+
+Na prawo od języka wybierz **Systemowy**, **Jasny**, **Ciemny** lub **OLED**.
+[Motyw OLED](configuration.md#motyw) ma czarne tło i ciemne kontrolki.
+Zmiana motywu nie wpływa na kolor ani jasność taśmy.
+
+## Połącz taśmę
+
 1. Wybierz [pakiet i instrukcję instalacji](packaging.md). Włącz Bluetooth
    i zasilanie kontrolera. Na Linuksie sprawdź, czy działa BlueZ
    (`systemctl is-active bluetooth`, `bluetoothctl show`). Windows wymaga
    obsługi BLE i bibliotek uruchomieniowych Visual C++ x64.
 2. Rozłącz aplikację telefonu. W LumaLink kliknij **Szukaj**, odczekaj
-   10 sekund i wybierz własny MELK. Porównaj identyfikator, zwłaszcza gdy
+   10 sekund i wybierz swój kontroler. Porównaj identyfikator, zwłaszcza gdy
    kilka taśm ma taką samą nazwę. Dopisek „pamięć systemu” nie potwierdza
    obecności urządzenia. Kliknij **Połącz**. Samo połączenie nie zmienia światła.
-3. Po uzyskaniu gotowości kliknij **Włącz**, ustaw RGB i wybierz **Wyślij kolor**.
-   Jasność wyślij osobno. „Wysłano” potwierdza zakończenie zapisu przez
-   transport. Stan światła sprawdź wzrokowo. **Rozłącz** kończy sesję.
-4. Aby sterować kilkoma urządzeniami, po skanie otwórz **Grupy**,
+3. Po uzyskaniu gotowości kliknij **Włącz**, wpisz np. `#FF7020`
+   i wybierz **Wyślij kolor**.
+   Użyj **Wyślij jasność**, aby zmienić jasność.
+   „Wysłano” oznacza, że zapis Bluetooth się zakończył. Sprawdź efekt na taśmie.
+   **Rozłącz** kończy sesję.
+
+## Zapamiętaj urządzenie
+
+Po skanie wybierz kontroler i otwórz **Zapisane**. Wpisz nazwę, kliknij
+**Zapamiętaj jako nowe** i poczekaj na komunikat **Zapisano**. Po ponownym
+uruchomieniu programu ręcznie rozpocznij skan i połączenie. Po zmianie
+adaptera sprawdź, [jak ponownie powiązać urządzenie](configuration.md).
+
+## Grupy i sceny
+
+1. Aby sterować kilkoma urządzeniami, po skanie otwórz **Grupy**,
    zaznacz cele, nadaj nazwę i wybierz **Zapisz nową**. Połącz zaznaczone
    urządzenia. Panel pokazuje [wspólne możliwości](groups.md).
    Po błędzie sprawdź status każdego celu.
-5. Otwórz **Sceny → Nowa → Dodaj wybór**. Nazwij scenę, dla każdego celu
+2. Po zapisaniu urządzeń otwórz **Sceny → Nowa → Dodaj wybór**. Nazwij scenę, dla każdego celu
    wybierz **Edytuj**, ustaw wartości i kliknij **Zastosuj do celu**.
    **Zapisz** zachowuje ustawienia lokalnie. **Uruchom zapisaną** zmienia
    światło. Po przerwaniu sprawdź [wyniki i zasady ponawiania](scenes.md).
@@ -32,9 +61,14 @@
 | Brak efektu w grupie | Wybierz urządzenia jednej rodziny. MELK i Lotus mają różne katalogi. |
 | AppImage bez FUSE | Uruchom plik z opcją `--appimage-extract-and-run`. |
 
-W **Diagnostyce** sprawdź etap, na którym wystąpił błąd. Przed przekazaniem
-logu usuń identyfikatory urządzeń. **Licencje i kod źródłowy** pokazują
-licencje oraz odnośnik do rewizji. Aby pobrać cały zestaw offline,
-w odpowiadającym przebiegu GitHub Actions **Packages** wybierz artefakt
-**source**, rozpakuj ZIP i sprawdź `sha256sum -c SHA256SUMS`. Dla AppImage
-pobierz też artefakt **appimage** z dodatkowymi źródłami runtime.
+## Zgłaszanie problemów i pobieranie źródeł
+
+W **Diagnostyce** sprawdź etap, na którym wystąpił błąd. Przed [zgłoszeniem problemu](https://github.com/Adiker/LumaLink/issues)
+usuń z logu nazwy i identyfikatory urządzeń.
+
+**Licencje i kod źródłowy** pokazują
+licencje oraz odnośnik do rewizji. Z [wydania](https://github.com/Adiker/LumaLink/releases)
+pobierz archiwum `lumalink-<wersja>.tar.gz` z zależnościami oraz `SHA256SUMS`.
+Sprawdź sumę archiwum przed rozpakowaniem. Dla AppImage dostępne są też
+źródła środowiska uruchomieniowego w pliku z końcówką `-appimage-runtime-sources.tar.gz`.
+[Instrukcja budowania](building.md) opisuje wymagane narzędzia.

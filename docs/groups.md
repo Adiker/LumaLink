@@ -1,4 +1,6 @@
-# Etap 13 · Grupy urządzeń
+# Grupy urządzeń
+
+[Dokumentacja](README.md) · [Pierwsze kroki](quickstart.md)
 
 ## Wybór i zapis
 

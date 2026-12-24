@@ -37,7 +37,7 @@ def setup(folder, args):
         scenes.append(dict(id=str(uuid.UUID(int=i+100)), name=f'Scene {i}', entries=[
             [dict(device=d['id'], output='Main'), look] for d in devices]))
     config = dict(settings=dict(theme='dark'), devices=devices, groups=[], scenes=scenes if devices else [])
-    Path(env['BUDGET_CONFIG']).write_text(json.dumps(dict(version=4, config=config)))
+    Path(env['BUDGET_CONFIG']).write_text(json.dumps(dict(version=5, config=config)))
     return env
 
 

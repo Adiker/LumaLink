@@ -23,14 +23,16 @@ pub(super) struct Editor {
 
 fn alias(data: &Config, id: DeviceId) -> String {
     data.devices.iter().find(|d| d.id() == id).map_or_else(
-        || "Brak urządzenia".into(),
+        || crate::i18n::text("Brak urządzenia", "Device missing").into(),
         |d| {
             format!(
                 "{} · {}",
                 d.alias,
                 d.binding
                     .as_ref()
-                    .map_or("bez powiązania", |b| b.peripheral.as_str())
+                    .map_or(crate::i18n::text("bez powiązania", "unbound"), |b| b
+                        .peripheral
+                        .as_str())
             )
         },
     )
@@ -42,29 +44,33 @@ fn describe_command(cmd: Command) -> String {
     match cmd {
         Command::Power(on) => {
             if on {
-                "włącz".into()
+                crate::i18n::text("włącz", "on").into()
             } else {
-                "wyłącz".into()
+                crate::i18n::text("wyłącz", "off").into()
             }
         }
-        Command::Brightness(b) => format!("jasność {}%", b.value()),
+        Command::Brightness(b) => tr_format!("jasność {}%", "brightness {}%", b.value()),
         Command::Mode(Mode::Rgb(c)) => hex(c),
-        Command::Mode(Mode::White(w)) => format!("biel {}%", w.value()),
-        Command::Mode(Mode::Ct(m)) => format!("ciepła {}%", m.warm.value()),
+        Command::Mode(Mode::White(w)) => tr_format!("biel {}%", "white {}%", w.value()),
+        Command::Mode(Mode::Ct(m)) => tr_format!("ciepła {}%", "warm {}%", m.warm.value()),
         Command::Mode(Mode::Effect { key, speed }) => {
             let kind = match key.kind {
-                EffectKind::Effect => "efekt",
+                EffectKind::Effect => crate::i18n::text("efekt", "effect"),
                 EffectKind::Sound => "EQ",
-                EffectKind::HardwareScene => "scena sprzętowa",
+                EffectKind::HardwareScene => crate::i18n::text("scena sprzętowa", "built-in scene"),
             };
             format!(
                 "{:?} {kind} #{}{}",
                 key.catalog,
                 key.id,
-                speed.map_or_else(String::new, |s| format!(" · szybkość {}%", s.value()))
+                speed.map_or_else(String::new, |s| tr_format!(
+                    " · szybkość {}%",
+                    " · speed {}%",
+                    s.value()
+                ))
             )
         }
-        Command::Speed(s) => format!("szybkość {}%", s.value()),
+        Command::Speed(s) => tr_format!("szybkość {}%", "speed {}%", s.value()),
         _ => String::new(),
     }
 }
@@ -76,7 +82,7 @@ fn description(look: Look) -> String {
         .map(describe_command)
         .collect::<Vec<_>>();
     if parts.is_empty() {
-        "ustaw wartości".into()
+        crate::i18n::text("ustaw wartości", "set values").into()
     } else {
         parts.join(" · ")
     }
@@ -117,13 +123,17 @@ fn report_detail(progress: scenes::Progress) -> String {
             .map(describe_command)
             .collect::<Vec<_>>()
             .join(", ");
-        details.push(format!("Ukończono {sent}"));
+        details.push(tr_format!("Ukończono {sent}", "Completed {sent}"));
     }
     let mut next = done;
     if matches!(progress.outcome, Some(Outcome::Unknown(_)))
         && let Some(cmd) = steps.get(next)
     {
-        details.push(format!("Niepewny zapis — {}", describe_command(*cmd)));
+        details.push(tr_format!(
+            "Niepewny zapis — {}",
+            "Uncertain write — {}",
+            describe_command(*cmd)
+        ));
         next += 1;
     }
     if next < steps.len() {
@@ -133,7 +143,7 @@ fn report_detail(progress: scenes::Progress) -> String {
             .map(describe_command)
             .collect::<Vec<_>>()
             .join(", ");
-        details.push(format!("Nie wysłano — {rest}"));
+        details.push(tr_format!("Nie wysłano — {rest}", "Not sent — {rest}"));
     }
     details.join(" · ")
 }
@@ -144,7 +154,12 @@ fn pct(value: &str) -> io::Result<Percent> {
         .parse::<i32>()
         .ok()
         .and_then(|v| Percent::try_from(v).ok())
-        .ok_or_else(|| io::Error::other("Podaj liczbę całkowitą od 0 do 100."))
+        .ok_or_else(|| {
+            io::Error::other(crate::i18n::text(
+                "Podaj liczbę całkowitą od 0 do 100.",
+                "Enter an integer from 0 to 100.",
+            ))
+        })
 }
 fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<Look> {
     let mut look = Look {
@@ -166,8 +181,12 @@ fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<L
     look.mode = match ui.get_local_mode() {
         0 => None,
         1 => {
-            let c = crate::panel::parse_hex(&v)
-                .ok_or_else(|| io::Error::other("Podaj kolor w formacie #RRGGBB."))?;
+            let c = crate::panel::parse_hex(&v).ok_or_else(|| {
+                io::Error::other(crate::i18n::text(
+                    "Podaj kolor w formacie #RRGGBB.",
+                    "Enter a colour in #RRGGBB format.",
+                ))
+            })?;
             Some(Mode::Rgb(Rgb {
                 red: c.red(),
                 green: c.green(),
@@ -177,9 +196,12 @@ fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<L
         2 => Some(Mode::White(pct(&v)?)),
         3 => Some(Mode::Ct(WhiteMix { warm: pct(&v)? })),
         i => {
-            let catalog = groups::common([target])
-                .effects
-                .ok_or_else(|| io::Error::other("Brak katalogu efektów."))?;
+            let catalog = groups::common([target]).effects.ok_or_else(|| {
+                io::Error::other(crate::i18n::text(
+                    "Brak katalogu efektów.",
+                    "No effect catalogue.",
+                ))
+            })?;
             let key = EffectKey {
                 driver: Driver::Fff0,
                 catalog,
@@ -188,10 +210,12 @@ fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<L
                     5 => EffectKind::HardwareScene,
                     _ => EffectKind::Sound,
                 },
-                id: v
-                    .trim()
-                    .parse()
-                    .map_err(|_| io::Error::other("Podaj numer z katalogu."))?,
+                id: v.trim().parse().map_err(|_| {
+                    io::Error::other(crate::i18n::text(
+                        "Podaj numer z katalogu.",
+                        "Enter a catalogue ID.",
+                    ))
+                })?,
             };
             let speed = ui.get_local_speed();
             Some(Mode::Effect {
@@ -219,9 +243,10 @@ fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<L
                     .is_none_or(|e| e.encode(Output::Main, cmd).is_err())
         })
     {
-        return Err(io::Error::other(
+        return Err(io::Error::other(crate::i18n::text(
             "Wybierz co najmniej jedno ustawienie zgodne z profilem i katalogiem urządzenia.",
-        ));
+            "Choose at least one setting supported by the device profile and catalogue.",
+        )));
     }
     Ok(look)
 }
@@ -324,8 +349,9 @@ impl Editor {
             })
             .collect();
         ui.set_result_title(
-            format!(
+            tr_format!(
                 "{} · wysłano {sent}/{} · oczekuje {pending}",
+                "{} · sent {sent}/{} · pending {pending}",
                 self.playing,
                 rows.len()
             )
@@ -375,9 +401,10 @@ impl Library {
                     .iter()
                     .any(|id| !self.data.devices.iter().any(|d| d.id() == *id))
                 {
-                    return Err(io::Error::other(
+                    return Err(io::Error::other(crate::i18n::text(
                         "Najpierw zapamiętaj urządzenia lub zapisz grupę.",
-                    ));
+                        "Save the devices or a group first.",
+                    )));
                 }
                 for id in ids {
                     let index = editor
@@ -405,13 +432,19 @@ impl Library {
             }
             Set | Save | Delete | Copy => {
                 if ui.get_read_only() {
-                    return Err(io::Error::other("Konfiguracja tylko do odczytu."));
+                    return Err(io::Error::other(crate::i18n::text(
+                        "Konfiguracja tylko do odczytu.",
+                        "Configuration is read only.",
+                    )));
                 }
                 if matches!(action, Set | Save)
                     && let Some((e, look)) = editor.draft.get_mut(ui.get_edit_index() as usize)
                 {
                     let row = self.rows.iter().find(|r| r.id == e.device).ok_or_else(|| {
-                        io::Error::other("Usuń brakujący cel lub napraw powiązanie.")
+                        io::Error::other(crate::i18n::text(
+                            "Usuń brakujący cel lub napraw powiązanie.",
+                            "Remove the missing target or fix its binding.",
+                        ))
                     })?;
                     *look = read(ui, row, &self.data)?;
                 }
@@ -436,7 +469,7 @@ impl Library {
                         let base = scene.name.chars().take(48).collect::<String>();
                         let mut n = 1;
                         loop {
-                            scene.name = format!("{base} · kopia {n}");
+                            scene.name = tr_format!("{base} · kopia {n}", "{base} · copy {n}");
                             if !next
                                 .scenes
                                 .iter()
@@ -455,7 +488,12 @@ impl Library {
                             .unwrap_or_else(|| SceneId(config::fresh_id().0));
                         let scene =
                             Scene::new(id, ui.get_scene_name().trim().into(), editor.draft.clone())
-                                .map_err(|_| io::Error::other("Powtórzony cel."))?;
+                                .map_err(|_| {
+                                    io::Error::other(crate::i18n::text(
+                                        "Powtórzony cel.",
+                                        "Duplicate target.",
+                                    ))
+                                })?;
                         if let Some(idx) = next.scenes.iter().position(|s| s.id == id) {
                             next.scenes[idx] = scene;
                             idx
@@ -481,9 +519,19 @@ impl Library {
             }
             Cancel => {
                 tx.upgrade()
-                    .ok_or_else(|| io::Error::other("Brak wątku BLE."))?
+                    .ok_or_else(|| {
+                        io::Error::other(crate::i18n::text(
+                            "Brak wątku BLE.",
+                            "BLE worker unavailable.",
+                        ))
+                    })?
                     .try_send(Request::Cancel(editor.plays.clone()))
-                    .map_err(|_| io::Error::other("Nie udało się anulować sceny."))?;
+                    .map_err(|_| {
+                        io::Error::other(crate::i18n::text(
+                            "Nie udało się anulować sceny.",
+                            "Could not cancel the scene.",
+                        ))
+                    })?;
             }
             Play | Retry => {
                 if ui.get_scanning() || ui.get_closing() {
@@ -536,9 +584,19 @@ impl Library {
                     return Ok(());
                 }
                 tx.upgrade()
-                    .ok_or_else(|| io::Error::other("Brak wątku BLE."))?
+                    .ok_or_else(|| {
+                        io::Error::other(crate::i18n::text(
+                            "Brak wątku BLE.",
+                            "BLE worker unavailable.",
+                        ))
+                    })?
                     .try_send(Request::Apply(batch))
-                    .map_err(|_| io::Error::other("Nie udało się dodać sceny do kolejki."))?;
+                    .map_err(|_| {
+                        io::Error::other(crate::i18n::text(
+                            "Nie udało się dodać sceny do kolejki.",
+                            "Could not queue the scene.",
+                        ))
+                    })?;
                 ui.set_idle(false);
                 editor.selected.clear();
                 editor.plays = next;

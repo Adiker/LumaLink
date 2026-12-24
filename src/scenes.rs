@@ -85,19 +85,24 @@ pub fn prepare(data: &Config, rows: &[Target], scene: &Scene) -> Vec<Play> {
 pub fn status(outcome: Option<Outcome>) -> String {
     use Outcome::*;
     match outcome {
-        None => "Oczekuje".into(),
-        Some(Sent) => "Wysłano".into(),
-        Some(Skipped(Error::Interrupted)) => {
-            "Pominięto · rozłączono ręcznie. Połącz jawnie.".into()
+        None => crate::i18n::text("Oczekuje", "Pending").into(),
+        Some(Sent) => crate::i18n::text("Wysłano", "Sent").into(),
+        Some(Skipped(Error::Interrupted)) => crate::i18n::text(
+            "Pominięto · rozłączono ręcznie. Połącz jawnie.",
+            "Skipped · disconnected manually. Reconnect first.",
+        )
+        .into(),
+        Some(Skipped(e)) => tr_format!("Pominięto · {}", "Skipped · {}", explain(e)),
+        Some(Failed(e)) => tr_format!("Błąd · {}", "Error · {}", explain(e)),
+        Some(PartiallySent(e)) => {
+            tr_format!("Częściowo wysłano · {}", "Partially sent · {}", explain(e))
         }
-        Some(Skipped(e)) => format!("Pominięto · {}", explain(e)),
-        Some(Failed(e)) => format!("Błąd · {}", explain(e)),
-        Some(PartiallySent(e)) => format!("Częściowo wysłano · {}", explain(e)),
-        Some(Unknown(e)) => format!(
+        Some(Unknown(e)) => tr_format!(
             "Wynik nieznany · {} Sprawdź światło przed ponowieniem.",
+            "Unknown result · {} Check the light before retrying.",
             explain(e)
         ),
-        Some(Cancelled) => "Anulowano".into(),
-        Some(Superseded) => "Zastąpiono".into(),
+        Some(Cancelled) => crate::i18n::text("Anulowano", "Cancelled").into(),
+        Some(Superseded) => crate::i18n::text("Zastąpiono", "Superseded").into(),
     }
 }

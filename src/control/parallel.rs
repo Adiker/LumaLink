@@ -170,7 +170,7 @@ fn complete(
         {
             lane.report.values.record(cmd);
         }
-        describe(result).unwrap_or_else(|| "Zastąpiono".into())
+        describe(result).unwrap_or_else(|| crate::i18n::text("Zastąpiono", "Superseded").into())
     };
     lane.report.message = message.clone();
     message
@@ -265,7 +265,11 @@ fn fanout(
     if ids.iter().any(|id| !selected.iter().any(|t| t.id == *id))
         || !groups::permits(&selected, cmd)
     {
-        *message = "Polecenie nie jest wspólne dla wybranych urządzeń.".into();
+        *message = crate::i18n::text(
+            "Polecenie nie jest wspólne dla wybranych urządzeń.",
+            "Some selected devices do not support this command.",
+        )
+        .into();
     } else {
         for (i, lane) in lanes
             .iter_mut()
@@ -314,7 +318,7 @@ pub(super) async fn run(
     let mut receipts = FuturesUnordered::new();
     let mut tickets = HashMap::<OperationId, Play>::new();
     let mut seq = 0;
-    let mut message = "Łączenie…".to_string();
+    let mut message = crate::i18n::text("Łączenie…", "Connecting…").to_string();
     let mut stopping = false;
     loop {
         let mut discovery = None;
@@ -373,10 +377,14 @@ pub(super) async fn run(
                         if let Some(old) = lane.pending.take() {
                             play.deadline = play.deadline.min(old.deadline);
                             old.finish(Outcome::Superseded, None);
-                            message = "Zastąpiono oczekującą scenę.".into();
+                            message = crate::i18n::text(
+                                "Zastąpiono oczekującą scenę.",
+                                "Pending scene replaced.",
+                            )
+                            .into();
                         }
                         lane.pending = Some(play);
-                        lane.report.message = "Oczekuje".into();
+                        lane.report.message = crate::i18n::text("Oczekuje", "Pending").into();
                         if lane.stop.is_none() {
                             start.push(i);
                         }
@@ -407,7 +415,7 @@ pub(super) async fn run(
             lane.stop = Some(stop);
             lane.explicit = explicit;
             lane.report.state = State::Connecting;
-            lane.report.message = "Łączenie…".into();
+            lane.report.message = crate::i18n::text("Łączenie…", "Connecting…").into();
             let future = drive(
                 backend,
                 lane.target.clone(),
@@ -478,7 +486,8 @@ pub(super) async fn run(
         );
         if workers.is_empty() && receipts.is_empty() {
             if lanes.is_empty() {
-                return "Sprawdź wyniki sceny.".into();
+                return crate::i18n::text("Sprawdź wyniki sceny.", "Check the scene results.")
+                    .into();
             }
             return message;
         }
@@ -499,7 +508,11 @@ pub(super) async fn run(
                 message: if single.is_some() {
                     message.clone()
                 } else {
-                    format!("Gotowe {count}/{} · {message}", lanes.len())
+                    tr_format!(
+                        "Gotowe {count}/{} · {message}",
+                        "Ready {count}/{} · {message}",
+                        lanes.len()
+                    )
                 },
             });
         }
@@ -527,8 +540,8 @@ pub(super) async fn run(
                 lane.target.profile=fff0::identify(&c).ok().map(|m|m.profile);
                 lane.target.candidate=Some(c);
                 lane.report.state=State::Ready;
-                lane.report.message="Gotowe".into();
-                message="Połączono.".into();
+                lane.report.message=crate::i18n::text("Gotowe", "Ready").into();
+                message=crate::i18n::text("Połączono.", "Connected.").into();
                 for (cmd,end) in lane.deferred.drain(..){
                     seq+=1;
                     if let Ok(r)=session.try_send(OperationId(seq),cmd,end){receipts.push(receipt(id,r,Some(cmd)));}
@@ -559,7 +572,7 @@ pub(super) async fn run(
         state: State::Closing,
         devices,
         reports: vec![],
-        message: "Rozłączanie…".into(),
+        message: crate::i18n::text("Rozłączanie…", "Disconnecting…").into(),
     });
     while let Some((id, Some(result), cmd)) = receipts.next().await {
         let lane = lanes.iter_mut().find(|l| l.target.id == id).unwrap();
@@ -568,5 +581,5 @@ pub(super) async fn run(
     while workers.next().await.is_some() {}
     #[cfg(feature = "budget")]
     crate::budget::observe(0, 0);
-    "Rozłączono.".into()
+    crate::i18n::text("Rozłączono.", "Disconnected.").into()
 }

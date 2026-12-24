@@ -13,7 +13,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const VERSION: u64 = 4;
+const VERSION: u64 = 5;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -22,12 +22,15 @@ pub enum Theme {
     System,
     Light,
     Dark,
+    Oled,
 }
 
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub theme: Theme,
+    #[serde(default)]
+    pub language: crate::i18n::Language,
     pub selected: Option<DeviceId>,
 }
 
@@ -108,9 +111,10 @@ impl Config {
                         .is_none_or(|p| p.key != *key)
                 })
             {
-                return Err(io::Error::other(
+                return Err(io::Error::other(crate::i18n::text(
                     "Nieprawidłowy lub powtórzony wpis urządzenia.",
-                ));
+                    "Invalid or duplicate device entry.",
+                )));
             }
         }
         let mut group_ids = HashSet::new();
@@ -126,9 +130,10 @@ impl Config {
                     e.output != Output::Main || !ids.contains(&e.device) || !seen.insert(*e)
                 })
             {
-                return Err(io::Error::other(
+                return Err(io::Error::other(crate::i18n::text(
                     "Sprawdź nazwę grupy (1–64 znaki, bez powtórzeń) i jej urządzenia.",
-                ));
+                    "Check the group name (1–64 characters, unique) and its devices.",
+                )));
             }
         }
         let mut scene_ids = HashSet::new();
@@ -144,13 +149,17 @@ impl Config {
                     e.output != Output::Main || !endpoints.insert(e) || look.commands().is_empty()
                 })
             {
-                return Err(io::Error::other(
+                return Err(io::Error::other(crate::i18n::text(
                     "Sprawdź nazwę sceny (1–64 znaki, bez powtórzeń), cele i ustawienia.",
-                ));
+                    "Check the scene name (1–64 characters, unique), targets and settings.",
+                )));
             }
         }
         if self.settings.selected.is_some_and(|id| !ids.contains(&id)) {
-            return Err(io::Error::other("Brak wybranego urządzenia."));
+            return Err(io::Error::other(crate::i18n::text(
+                "Brak wybranego urządzenia.",
+                "Selected device missing.",
+            )));
         }
         Ok(())
     }
@@ -167,7 +176,9 @@ impl Config {
         alias: &str,
         replace: Option<DeviceId>,
     ) -> io::Result<()> {
-        let found = fff0::identify(c).map_err(|_| io::Error::other("Nieznany profil."))?;
+        let found = fff0::identify(c).map_err(|_| {
+            io::Error::other(crate::i18n::text("Nieznany profil.", "Unknown profile."))
+        })?;
         let mut next = self.clone();
         let id = replace.unwrap_or_else(fresh_id);
         let mut record = DeviceRecord::new(id, alias.trim().into());
@@ -179,11 +190,14 @@ impl Config {
                 .devices
                 .iter_mut()
                 .find(|d| d.id() == id)
-                .ok_or_else(|| io::Error::other("Brak urządzenia."))?;
+                .ok_or_else(|| {
+                    io::Error::other(crate::i18n::text("Brak urządzenia.", "Device missing."))
+                })?;
             if old.profile_hint.is_some() && old.profile_hint != record.profile_hint {
-                return Err(io::Error::other(
+                return Err(io::Error::other(crate::i18n::text(
                     "Profil nie pasuje do zapisanego urządzenia.",
-                ));
+                    "The profile does not match the saved device.",
+                )));
             }
             *old = record;
         } else {
@@ -208,8 +222,12 @@ pub fn path() -> io::Result<PathBuf> {
     let dir = absolute("XDG_CONFIG_HOME")
         .or_else(|| absolute("HOME").map(|p| p.join(".config")))
         .map(|p| p.join("lumalink"));
-    dir.map(|p| p.join("config.json"))
-        .ok_or_else(|| io::Error::other("Brak katalogu konfiguracji."))
+    dir.map(|p| p.join("config.json")).ok_or_else(|| {
+        io::Error::other(crate::i18n::text(
+            "Brak katalogu konfiguracji.",
+            "No configuration directory.",
+        ))
+    })
 }
 
 fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
@@ -234,7 +252,11 @@ impl Store {
         let config = match &original {
             None => Config::default(),
             Some(bytes) => match serde_json::from_slice::<Header>(bytes)?.version {
-                VERSION => serde_json::from_slice::<Document>(bytes)?.config,
+                4 | VERSION => {
+                    let doc = serde_json::from_slice::<Document>(bytes)?;
+                    migrate = doc.version != VERSION;
+                    doc.config
+                }
                 2 => {
                     let old = serde_json::from_slice::<Previous<V2Data>>(bytes)?.config;
                     migrate = true;
@@ -263,7 +285,12 @@ impl Store {
                         ..Config::default()
                     }
                 }
-                _ => return Err(io::Error::other("Nieobsługiwana wersja konfiguracji.")),
+                _ => {
+                    return Err(io::Error::other(crate::i18n::text(
+                        "Nieobsługiwana wersja konfiguracji.",
+                        "Unsupported configuration version.",
+                    )));
+                }
             },
         };
         config.validate()?;
@@ -303,7 +330,10 @@ impl Store {
         tmp.flush()?;
         tmp.as_file().sync_all()?;
         if read(&self.path)? != self.original {
-            return Err(io::Error::other("Plik zmienił się poza aplikacją."));
+            return Err(io::Error::other(crate::i18n::text(
+                "Plik zmienił się poza aplikacją.",
+                "The file was changed outside the app.",
+            )));
         }
         if self.migrate {
             let old = self.original.as_deref().unwrap();
@@ -311,7 +341,10 @@ impl Store {
             let backup = self.path.with_extension(format!("v{version}.bak"));
             match read(&backup)? {
                 Some(b) if b != old => {
-                    return Err(io::Error::other("Istnieje inna kopia konfiguracji."));
+                    return Err(io::Error::other(crate::i18n::text(
+                        "Istnieje inna kopia konfiguracji.",
+                        "A different configuration backup already exists.",
+                    )));
                 }
                 Some(_) => (),
                 None => {
@@ -387,6 +420,28 @@ mod tests {
     }
 
     #[test]
+    fn v4_defaults_to_polish_and_preserves_the_original_on_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut original = serde_json::json!({"version":4,"config":sample()});
+        original["config"]["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("language");
+        let bytes = serde_json::to_vec(&original).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let (mut store, mut data) = Store::open(path.clone()).unwrap();
+        assert!(store.migrate);
+        assert_eq!(data.settings.language, crate::i18n::Language::Pl);
+        data.settings.language = crate::i18n::Language::En;
+        store.save(&data).unwrap();
+        assert_eq!(fs::read(path.with_extension("v4.bak")).unwrap(), bytes);
+        let (store, restored) = Store::open(path).unwrap();
+        assert!(!store.migrate);
+        assert_eq!(restored, data);
+    }
+
+    #[test]
     fn migration_keeps_byte_exact_backup_even_on_replace_failure() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
@@ -426,7 +481,7 @@ mod tests {
         let path = dir.path().join("config.json");
         for bad in [
             r#"{"version":2,"config":"#,
-            r#"{"version":5,"future":true}"#,
+            r#"{"version":6,"future":true}"#,
             r#"{"version":2,"config":{"settings":{"theme":"other"},"devices":[]}}"#,
         ] {
             fs::write(&path, bad).unwrap();

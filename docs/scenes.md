@@ -1,4 +1,6 @@
-# Etap 14 · Sceny lokalne
+# Sceny lokalne
+
+[Dokumentacja](README.md) · [Pierwsze kroki](quickstart.md)
 
 Scena lokalna przechowuje nazwę oraz osobne ustawienia dla każdego wyjścia.
 Możesz ustawić światło przy biurku na pomarańczowe, wyłączyć półkę i na

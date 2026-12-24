@@ -9,42 +9,53 @@ use lumalink::{
 };
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString};
 
-const DOCUMENTS: &[(&str, &str)] = &[
-    ("GNU GPL v3 · LumaLink i Slint", include_str!("../COPYING")),
-    (
-        "MIT · LED_UNION",
-        include_str!("../LICENSES/LED_UNION-MIT.txt"),
-    ),
-    (
-        "Autorzy i zmiany",
-        include_str!("../THIRD_PARTY_NOTICES.md"),
-    ),
-    (
-        "btleplug i Rumble",
-        include_str!("../LICENSES/btleplug-0.13.6.md"),
-    ),
-    (
-        "AccessKit",
-        include_str!("../LICENSES/AccessKit-Chromium.txt"),
-    ),
-    ("Apache 2.0", include_str!("../LICENSES/Apache-2.0.txt")),
-    ("MIT · serde_json", include_str!("../LICENSES/MIT.txt")),
-    (
-        "dpi · libm",
-        include_str!("../LICENSES/dpi-0.1.2-LIBM-MIT.txt"),
-    ),
-    (
-        "cfg_aliases",
-        include_str!("../LICENSES/cfg_aliases-0.2.2-NOTICES.md"),
-    ),
-    ("MPL 2.0 · Snui", include_str!("../LICENSES/MPL-2.0.txt")),
-    (
-        "OFL 1.1 · Fonty",
-        include_str!("../LICENSES/fonts-OFL-1.1.txt"),
-    ),
-    ("Zależności", include_str!("../docs/license-baseline.tsv")),
-    ("FemtoVG", include_str!("../docs/license-femtovg-delta.tsv")),
-];
+fn documents() -> [(&'static str, &'static str); 13] {
+    [
+        (
+            crate::i18n::text(
+                "GNU GPL v3 · LumaLink i Slint",
+                "GNU GPL v3 · LumaLink and Slint",
+            ),
+            include_str!("../COPYING"),
+        ),
+        (
+            "MIT · LED_UNION",
+            include_str!("../LICENSES/LED_UNION-MIT.txt"),
+        ),
+        (
+            crate::i18n::text("Autorzy i zmiany", "Authors and changes"),
+            include_str!("../THIRD_PARTY_NOTICES.md"),
+        ),
+        (
+            crate::i18n::text("btleplug i Rumble", "btleplug and Rumble"),
+            include_str!("../LICENSES/btleplug-0.13.6.md"),
+        ),
+        (
+            "AccessKit",
+            include_str!("../LICENSES/AccessKit-Chromium.txt"),
+        ),
+        ("Apache 2.0", include_str!("../LICENSES/Apache-2.0.txt")),
+        ("MIT · serde_json", include_str!("../LICENSES/MIT.txt")),
+        (
+            "dpi · libm",
+            include_str!("../LICENSES/dpi-0.1.2-LIBM-MIT.txt"),
+        ),
+        (
+            "cfg_aliases",
+            include_str!("../LICENSES/cfg_aliases-0.2.2-NOTICES.md"),
+        ),
+        ("MPL 2.0 · Snui", include_str!("../LICENSES/MPL-2.0.txt")),
+        (
+            crate::i18n::text("OFL 1.1 · Fonty", "OFL 1.1 · Fonts"),
+            include_str!("../LICENSES/fonts-OFL-1.1.txt"),
+        ),
+        (
+            crate::i18n::text("Zależności", "Dependencies"),
+            include_str!("../docs/license-baseline.tsv"),
+        ),
+        ("FemtoVG", include_str!("../docs/license-femtovg-delta.tsv")),
+    ]
+}
 
 pub fn parse_hex(input: &str) -> Option<Color> {
     let s = input.trim();
@@ -69,7 +80,6 @@ fn set_color(ui: &MainWindow, c: Color, from_hsv: bool) {
     ui.set_hue_color(Color::from_hsva(ui.get_hue(), 1., 1., 1.));
     ui.set_sample(c);
     ui.set_hex(format!("#{:02X}{:02X}{:02X}", c.red(), c.green(), c.blue()).into());
-    ui.set_invalid_hex(false);
 }
 
 fn family(ui: &MainWindow) -> Option<Catalog> {
@@ -147,9 +157,26 @@ fn effect(ui: &MainWindow) -> Option<EffectKey> {
         .map(|e| e.key)
 }
 
+pub fn document_labels(ui: &MainWindow) {
+    ui.set_source(
+        env!("LUMALINK_SOURCE")
+            .replace(
+                "wersja robocza",
+                crate::i18n::text("wersja robocza", "development build"),
+            )
+            .into(),
+    );
+    ui.set_documents(ModelRc::from(
+        documents()
+            .iter()
+            .map(|d| SharedString::from(d.0))
+            .collect::<Vec<_>>()
+            .as_slice(),
+    ));
+}
+
 pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
     ui.set_version(env!("CARGO_PKG_VERSION").into());
-    ui.set_source(env!("LUMALINK_SOURCE").into());
     let weak = ui.as_weak();
     ui.on_open_source(move || {
         let url = env!("LUMALINK_SOURCE").split_whitespace().next().unwrap();
@@ -164,20 +191,18 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
                     let _ = child.wait();
                 });
             }
-            Err(_) => weak
-                .unwrap()
-                .set_status("Skopiuj adres źródeł do przeglądarki.".into()),
+            Err(_) => weak.unwrap().set_status(
+                crate::i18n::text(
+                    "Skopiuj adres źródeł do przeglądarki.",
+                    "Copy the source URL into your browser.",
+                )
+                .into(),
+            ),
         }
     });
-    ui.set_documents(ModelRc::from(
-        DOCUMENTS
-            .iter()
-            .map(|d| SharedString::from(d.0))
-            .collect::<Vec<_>>()
-            .as_slice(),
-    ));
+    document_labels(ui);
     ui.on_document(|i| {
-        DOCUMENTS
+        documents()
             .get(i as usize)
             .map(|d| d.1.into())
             .unwrap_or_default()
@@ -194,14 +219,14 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
         set_color(&ui, Color::from_hsva(h, s, v, 1.), true);
     });
     let weak = ui.as_weak();
+    ui.on_valid_hex(|value| parse_hex(&value).is_some());
     ui.on_apply_hex(move || {
         let ui = weak.unwrap();
         let Some(c) = parse_hex(&ui.get_hex()) else {
-            ui.set_invalid_hex(true);
             return;
         };
         set_color(&ui, c, false);
-        if ui.get_ready() || ui.get_scene_pending() {
+        if ui.get_live() {
             ui.invoke_send_rgb(c.red().into(), c.green().into(), c.blue().into());
         }
     });
@@ -210,7 +235,7 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
     let weak = ui.as_weak();
     ui.on_adjust(move |action, value| {
         let ui = weak.unwrap();
-        if !ui.get_ready() && !ui.get_scene_pending() {
+        if !ui.get_live() {
             return;
         }
         let pct = Percent::try_from(value).ok();
@@ -325,14 +350,14 @@ pub(crate) mod tests {
 
     #[test]
     fn bundled_licenses_include_full_gpl_and_upstream_notice() {
-        assert!(DOCUMENTS[0].1.contains("END OF TERMS AND CONDITIONS"));
+        assert!(documents()[0].1.contains("END OF TERMS AND CONDITIONS"));
         assert!(
-            DOCUMENTS[1]
+            documents()[1]
                 .1
                 .contains("Copyright (c) 2026 LED Union contributors")
         );
-        assert!(DOCUMENTS[1].1.contains("THE SOFTWARE IS PROVIDED"));
-        assert!(DOCUMENTS.iter().all(|(_, text)| !text.is_empty()));
+        assert!(documents()[1].1.contains("THE SOFTWARE IS PROVIDED"));
+        assert!(documents().iter().all(|(_, text)| !text.is_empty()));
     }
 
     // Run on the same thread and backend as the Slint integration test.
@@ -345,6 +370,16 @@ pub(crate) mod tests {
         assert!(ui.get_can_scene() && ui.get_can_mic());
         ui.invoke_adjust(crate::Adjustment::Speed, 20);
         ui.set_ready(true);
+        ui.set_hex("ff70".into());
+        assert!(ui.get_invalid_hex());
+        ui.set_hex("#FF7020".into());
+        assert!(!ui.get_invalid_hex());
+        ui.set_closing(true);
+        ui.invoke_adjust(crate::Adjustment::Speed, 20);
+        ui.set_closing(false);
+        ui.set_multi(true);
+        ui.invoke_adjust(crate::Adjustment::Speed, 20);
+        ui.set_multi(false);
         ui.invoke_adjust(crate::Adjustment::White, 30);
         ui.invoke_adjust(crate::Adjustment::Ct, 40);
         ui.invoke_adjust(crate::Adjustment::Speed, 101);

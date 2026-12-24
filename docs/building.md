@@ -1,5 +1,7 @@
 # Budowanie LumaLink
 
+[Dokumentacja](README.md) · [Przygotowanie pakietów](packaging.md#przygotowanie-pakietów)
+
 Projekt składa się z jednego pakietu Rust 2024 z biblioteką i plikiem
 wykonywalnym. Rustup odczytuje wersję 1.100.1, rustfmt i Clippy
 z pliku [rust-toolchain.toml](../rust-toolchain.toml). Uruchamiaj polecenia
@@ -13,6 +15,19 @@ Python 3.9 lub nowszy bez dodatkowych modułów.
 - **Windows x86_64 MSVC** wymaga narzędzi Visual Studio Build Tools
   z komponentami C++ dla komputerów stacjonarnych i Windows SDK.
   Użyj rustup dla hosta `x86_64-pc-windows-msvc`.
+
+## Tłumaczenia
+
+Teksty w [interfejsie Slint](../ui/main.slint) zapisuj po angielsku w `@tr(...)`.
+Polski odpowiednik dodaj do [katalogu PO](../ui/lang/pl/LC_MESSAGES/lumalink.po)
+w kontekście `MainWindow`. Slint dołącza tłumaczenia podczas kompilacji.
+Komunikaty z Rust korzystają z [modułu i18n](../src/i18n.rs).
+Funkcja `text` i makro `tr_format!` przyjmują najpierw tekst polski, potem angielski.
+Zachowaj te same argumenty formatowania w obu wersjach.
+
+Test interfejsu z symulowanym BLE sprawdza zmianę języka podczas połączenia
+i ponowne wczytanie ustawień. Na Linuksie uruchom go przez
+`xvfb-run -a cargo test --locked --bin lumalink -- --ignored`.
 
 ## Weryfikacja
 
@@ -38,7 +53,7 @@ Zmiany zależności wymagają przeglądu Cargo.lock i [porównania licencji](lic
 i Windows Server 2025 dla obu rendererów przy push i pull request. Artefakt każdego zadania
 zawiera wersje narzędzi, graf funkcji, duplikaty oraz raport licencji.
 
-## Etap 02
+## Renderery Software i FemtoVG
 
 Domyślna funkcja `software` włącza renderer programowy. FemtoVG wymaga
 OpenGL oraz wyłączenia domyślnej funkcji. Obie kompilacje zapisują program

@@ -247,6 +247,8 @@ fn slint_callbacks_drive_the_simulated_controller() {
             match state.get() {
                 0 => {
                     assert_eq!(ui.get_theme_index(), 1);
+                    assert_eq!(ui.get_language_index(), 0);
+                    assert!(ui.get_status().contains("Szukaj"));
                     assert_eq!(ui.get_alias(), "Półka");
                     ui.invoke_search();
                 }
@@ -283,14 +285,26 @@ fn slint_callbacks_drive_the_simulated_controller() {
                     assert_eq!(ui.get_hex(), "#FF7020");
                     assert_eq!(ui.get_recent().row_count(), 1);
                 }
-                4 if ui.get_status().contains("RGB") => ui.invoke_brightness(25),
-                5 if ui.get_status().contains("25%") => ui.invoke_power(false),
-                6 if ui.get_status().contains("wyłączenia") => ui.invoke_stop(),
+                4 if ui.get_status().contains("RGB") => {
+                    ui.invoke_change_language(1);
+                    assert_eq!(ui.get_language_index(), 1);
+                    assert!(ui.get_ready());
+                    assert_eq!(ui.get_hex(), "#FF7020");
+                    assert_eq!(ui.get_alias(), "Półka");
+                    assert_eq!(
+                        ui.get_documents().row_data(2).unwrap(),
+                        "Authors and changes"
+                    );
+                    ui.invoke_brightness(25);
+                }
+                5 if ui.get_status() == "Sent brightness 25%." => ui.invoke_power(false),
+                6 if ui.get_status().contains("power off") => ui.invoke_stop(),
                 8 if ui.get_ready() => {
                     assert!(ui.get_history().contains("Wysłano RGB"));
                     assert!(!ui.get_history().contains("Półka"));
                     assert!(!ui.get_history().contains("device-1"));
-                    ui.invoke_change_theme(2);
+                    ui.set_theme_index(3);
+                    ui.invoke_change_theme(3);
                     slint::quit_event_loop().unwrap();
                 }
                 _ => return,
@@ -330,8 +344,17 @@ fn slint_callbacks_drive_the_simulated_controller() {
         Ok(path.clone()),
     )
     .unwrap();
-    let (_, loaded) = config::Store::open(path).unwrap();
-    assert_eq!(loaded.settings.theme, config::Theme::Dark);
+    let (_, loaded) = config::Store::open(path.clone()).unwrap();
+    assert_eq!(loaded.settings.language, i18n::Language::En);
+    let restored = MainWindow::new().unwrap();
+    let (_, writer) = library::start(&restored, Ok(path)).unwrap();
+    assert_eq!(restored.get_language_index(), 1);
+    assert_eq!(restored.get_theme_index(), 3);
+    assert!(restored.get_status().contains("click Scan"));
+    restored.invoke_change_language(0);
+    assert!(restored.get_status().contains("Szukaj"));
+    writer.finish().unwrap();
+    assert_eq!(loaded.settings.theme, config::Theme::Oled);
     assert_eq!(loaded.devices[0].id(), id);
     assert_eq!(
         loaded.devices[0].binding.as_ref().unwrap().peripheral,

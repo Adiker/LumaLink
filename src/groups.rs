@@ -47,13 +47,15 @@ pub fn roster(data: &Config, scan: &[Candidate]) -> Vec<Target> {
         let suffix = record
             .binding
             .as_ref()
-            .map_or("bez powiązania", |b| b.peripheral.as_str());
+            .map_or(crate::i18n::text("bez powiązania", "unbound"), |b| {
+                b.peripheral.as_str()
+            });
         let status = if candidate.is_some() {
             ""
         } else if found.is_some() {
-            " · niezgodny profil"
+            crate::i18n::text(" · niezgodny profil", " · incompatible profile")
         } else {
-            " · poza skanem"
+            crate::i18n::text(" · poza skanem", " · not found in scan")
         };
         list.push(Target {
             id: record.id(),
@@ -174,11 +176,15 @@ pub fn save(
         if next.devices.iter().any(|d| d.id() == t.id) {
             continue;
         }
-        let c = t
-            .candidate
-            .as_ref()
-            .ok_or_else(|| io::Error::other("Wyszukaj urządzenie ponownie."))?;
-        let m = fff0::identify(c).map_err(|_| io::Error::other("Nieznany profil."))?;
+        let c = t.candidate.as_ref().ok_or_else(|| {
+            io::Error::other(crate::i18n::text(
+                "Wyszukaj urządzenie ponownie.",
+                "Scan for the device again.",
+            ))
+        })?;
+        let m = fff0::identify(c).map_err(|_| {
+            io::Error::other(crate::i18n::text("Nieznany profil.", "Unknown profile."))
+        })?;
         let mut d = DeviceRecord::new(t.id, m.name.chars().take(64).collect());
         d.last_ble_name = Some(m.name.into());
         d.profile_hint = Some(m.profile.key);
@@ -188,11 +194,9 @@ pub fn save(
     let id = replace.unwrap_or_else(|| GroupId(fresh_id().0));
     let group = Group::new(id, name.trim().into(), targets.iter().map(Target::endpoint));
     if replace.is_some() {
-        *next
-            .groups
-            .iter_mut()
-            .find(|g| g.id == id)
-            .ok_or_else(|| io::Error::other("Brak grupy."))? = group;
+        *next.groups.iter_mut().find(|g| g.id == id).ok_or_else(|| {
+            io::Error::other(crate::i18n::text("Brak grupy.", "Group missing."))
+        })? = group;
     } else {
         next.groups.push(group);
     }
@@ -220,12 +224,12 @@ impl Values {
             return String::new();
         };
         let fields = [
-            "zasilanie",
-            "jasność",
-            "kolor / tryb",
-            "szybkość",
-            "mikrofon",
-            "czułość",
+            crate::i18n::text("zasilanie", "power"),
+            crate::i18n::text("jasność", "brightness"),
+            crate::i18n::text("kolor / tryb", "colour / mode"),
+            crate::i18n::text("szybkość", "speed"),
+            crate::i18n::text("mikrofon", "microphone"),
+            crate::i18n::text("czułość", "sensitivity"),
         ];
         fields
             .iter()
@@ -371,6 +375,9 @@ pub(crate) mod tests {
         for v in [&mut first, &mut second] {
             v.record(Command::Brightness(Percent::FULL));
         }
-        assert_eq!(Values::differences(&[&first, &second]), "zasilanie");
+        assert_eq!(
+            Values::differences(&[&first, &second]),
+            crate::i18n::text("zasilanie", "power")
+        );
     }
 }

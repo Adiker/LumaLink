@@ -44,7 +44,7 @@ def measure(binary, mode, count, markers):
         if mode != 'fresh':
             path = Path(folder)/'lumalink/config.json'
             path.parent.mkdir()
-            path.write_text(json.dumps(dict(version=4, config=dict(
+            path.write_text(json.dumps(dict(version=5, config=dict(
                 devices=[], groups=[], scenes=[], settings=dict(theme='system')))))
         for run in range(count+1):
             move(1210, 810)
@@ -60,7 +60,7 @@ def measure(binary, mode, count, markers):
                         time.sleep(.7)
                         main = frame()
                     row['main_ms'] = until(lambda: frame() == main)
-                    move(877, 47)
+                    move(708, 47)  # Zapisane, left of the language selector
                     xtest.fake_input(server, X.ButtonPress, 1)
                     xtest.fake_input(server, X.ButtonRelease, 1)
                     server.sync()

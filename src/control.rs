@@ -101,25 +101,47 @@ impl Backend for Bluetooth {
 
 pub(super) fn explain(e: Error) -> String {
     match e {
-        Error::AdapterUnavailable => {
-            "Brak dostępnego adaptera. Włącz Bluetooth i sprawdź połączenie USB."
-        }
-        Error::PermissionDenied => {
-            "System odmówił dostępu do Bluetooth. Sprawdź uprawnienia aplikacji."
-        }
-        Error::NeedsRebinding => "Urządzenie niedostępne. Wyszukaj je ponownie.",
-        Error::ProfileMismatch => {
-            "Brak zapisywalnego FFF3 w usłudze FFF0. Wybierz zgodny kontroler."
-        }
-        Error::Disconnected => "Utracono połączenie. Możesz połączyć ponownie.",
-        Error::Busy => "Urządzenie zajęte. Sprawdź inne połączenia.",
-        Error::Interrupted => "Anulowano.",
-        Error::Timeout(Phase::Write) => {
-            "Przekroczono czas zapisu. Sprawdź światło przed ponowieniem."
-        }
-        Error::Timeout(_) => "Przekroczono czas operacji Bluetooth. Sprawdź zasięg kontrolera.",
-        Error::Invalid(_) => "Polecenie nie pasuje do profilu. Sprawdź wybraną funkcję.",
-        _ => "Błąd komunikacji Bluetooth. Sprawdź urządzenie.",
+        Error::AdapterUnavailable => crate::i18n::text(
+            "Brak dostępnego adaptera. Włącz Bluetooth i sprawdź połączenie USB.",
+            "No adapter available. Enable Bluetooth and check the USB connection.",
+        ),
+        Error::PermissionDenied => crate::i18n::text(
+            "System odmówił dostępu do Bluetooth. Sprawdź uprawnienia aplikacji.",
+            "Bluetooth access denied. Check the app’s permissions.",
+        ),
+        Error::NeedsRebinding => crate::i18n::text(
+            "Urządzenie niedostępne. Wyszukaj je ponownie.",
+            "Device unavailable. Scan again.",
+        ),
+        Error::ProfileMismatch => crate::i18n::text(
+            "Brak zapisywalnego FFF3 w usłudze FFF0. Wybierz zgodny kontroler.",
+            "No writable FFF3 in service FFF0. Select a compatible controller.",
+        ),
+        Error::Disconnected => crate::i18n::text(
+            "Utracono połączenie. Możesz połączyć ponownie.",
+            "Connection lost. You can reconnect.",
+        ),
+        Error::Busy => crate::i18n::text(
+            "Urządzenie zajęte. Sprawdź inne połączenia.",
+            "Device busy. Check other connections.",
+        ),
+        Error::Interrupted => crate::i18n::text("Anulowano.", "Cancelled."),
+        Error::Timeout(Phase::Write) => crate::i18n::text(
+            "Przekroczono czas zapisu. Sprawdź światło przed ponowieniem.",
+            "Write timed out. Check the light before retrying.",
+        ),
+        Error::Timeout(_) => crate::i18n::text(
+            "Przekroczono czas operacji Bluetooth. Sprawdź zasięg kontrolera.",
+            "Bluetooth operation timed out. Check the controller’s range.",
+        ),
+        Error::Invalid(_) => crate::i18n::text(
+            "Polecenie nie pasuje do profilu. Sprawdź wybraną funkcję.",
+            "Command incompatible with the profile. Check the selected function.",
+        ),
+        _ => crate::i18n::text(
+            "Błąd komunikacji Bluetooth. Sprawdź urządzenie.",
+            "Bluetooth communication error. Check the device.",
+        ),
     }
     .into()
 }
@@ -127,7 +149,7 @@ pub(super) fn explain(e: Error) -> String {
 pub fn label(c: &Candidate) -> String {
     let name = fff0::identify(c).unwrap().name;
     let source = if c.source == Observation::SystemCache {
-        " · pamięć systemu"
+        crate::i18n::text(" · pamięć systemu", " · system cache")
     } else {
         ""
     };
@@ -148,7 +170,11 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
                 show(View {
                     reports: vec![],
                     state: State::Scanning,
-                    message: "Szukam urządzeń Bluetooth…".into(),
+                    message: crate::i18n::text(
+                        "Szukam urządzeń Bluetooth…",
+                        "Scanning for Bluetooth devices…",
+                    )
+                    .into(),
                     devices: candidates.clone(),
                 });
                 match backend
@@ -168,10 +194,15 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
                         });
                         candidates = Arc::new(devices);
                         if candidates.is_empty() {
-                            "Nie znaleziono urządzeń fff0. Sprawdź zasilanie i zasięg.".into()
+                            crate::i18n::text(
+                                "Nie znaleziono urządzeń fff0. Sprawdź zasilanie i zasięg.",
+                                "No FFF0 devices found. Check power and range.",
+                            )
+                            .into()
                         } else {
-                            format!(
+                            tr_format!(
                                 "Znaleziono urządzeń fff0: {}. Wybierz urządzenie.",
+                                "FFF0 devices found: {}. Select a device.",
                                 candidates.len()
                             )
                         }
@@ -203,40 +234,66 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
 fn describe(result: OperationResult) -> Option<String> {
     Some(match result.outcome {
         Outcome::Sent => match result.last_completed {
-            Some(Command::Power(true)) => "Wysłano polecenie włączenia.".into(),
-            Some(Command::Power(false)) => "Wysłano polecenie wyłączenia.".into(),
-            Some(Command::Brightness(p)) => format!("Wysłano jasność {}%.", p.value()),
-            Some(Command::Mode(Mode::Rgb(v))) => {
-                format!("Wysłano RGB · {} / {} / {}.", v.red, v.green, v.blue)
+            Some(Command::Power(true)) => {
+                crate::i18n::text("Wysłano polecenie włączenia.", "Sent power on command.").into()
             }
-            Some(Command::Speed(p)) => format!("Wysłano szybkość {}%.", p.value()),
-            Some(Command::Sensitivity(p)) => format!("Wysłano czułość {}%.", p.value()),
-            Some(Command::Microphone(on)) => format!(
+            Some(Command::Power(false)) => {
+                crate::i18n::text("Wysłano polecenie wyłączenia.", "Sent power off command.").into()
+            }
+            Some(Command::Brightness(p)) => {
+                tr_format!("Wysłano jasność {}%.", "Sent brightness {}%.", p.value())
+            }
+            Some(Command::Mode(Mode::Rgb(v))) => {
+                tr_format!(
+                    "Wysłano RGB · {} / {} / {}.",
+                    "Sent RGB · {} / {} / {}.",
+                    v.red,
+                    v.green,
+                    v.blue
+                )
+            }
+            Some(Command::Speed(p)) => {
+                tr_format!("Wysłano szybkość {}%.", "Sent speed {}%.", p.value())
+            }
+            Some(Command::Sensitivity(p)) => {
+                tr_format!("Wysłano czułość {}%.", "Sent sensitivity {}%.", p.value())
+            }
+            Some(Command::Microphone(on)) => tr_format!(
                 "Wysłano polecenie {} mikrofonu.",
-                if on { "włączenia" } else { "wyłączenia" }
+                "Sent microphone {} command.",
+                if on {
+                    crate::i18n::text("włączenia", "on")
+                } else {
+                    crate::i18n::text("wyłączenia", "off")
+                }
             ),
-            Some(Command::Mode(Mode::White(p))) => format!("Wysłano biel {}%.", p.value()),
-            Some(Command::Mode(Mode::Ct(m))) => format!(
+            Some(Command::Mode(Mode::White(p))) => {
+                tr_format!("Wysłano biel {}%.", "Sent white {}%.", p.value())
+            }
+            Some(Command::Mode(Mode::Ct(m))) => tr_format!(
                 "Wysłano CT · ciepła {}%, zimna {}%.",
+                "Sent CT · warm {}%, cool {}%.",
                 m.warm.value(),
                 m.cool().value()
             ),
             Some(Command::Mode(Mode::Effect { key, .. })) => {
                 use lumalink::model::EffectKind::*;
                 let kind = match key.kind {
-                    Effect => "efekt",
-                    HardwareScene => "scenę sprzętową",
-                    Sound => "tryb EQ",
+                    Effect => crate::i18n::text("efekt", "effect"),
+                    HardwareScene => crate::i18n::text("scenę sprzętową", "built-in scene"),
+                    Sound => crate::i18n::text("tryb EQ", "EQ mode"),
                 };
-                format!("Wysłano {kind} #{}.", key.id)
+                tr_format!("Wysłano {kind} #{}.", "Sent {kind} #{}.", key.id)
             }
-            None => "Wysłano.".into(),
+            None => crate::i18n::text("Wysłano.", "Sent.").into(),
         },
         Outcome::Failed(e) | Outcome::Skipped(e) => explain(e),
         Outcome::Superseded => return None,
         Outcome::Unknown(e) | Outcome::PartiallySent(e) => {
-            format!("Wynik niepewny. {}", explain(e))
+            tr_format!("Wynik niepewny. {}", "Result uncertain. {}", explain(e))
         }
-        Outcome::Cancelled => "Anulowano polecenie.".into(),
+        Outcome::Cancelled => {
+            crate::i18n::text("Anulowano polecenie.", "Command cancelled.").into()
+        }
     })
 }

@@ -1,4 +1,6 @@
-# Etap 12 · Panel sterowania fff0
+# Panel sterowania FFF0
+
+[Dokumentacja](README.md) · [Pierwsze kroki](quickstart.md)
 
 Uruchom aplikację, wybierz **Szukaj**, własny kontroler i **Połącz**.
 [Profil](fff0-identification.md) pochodzi z bieżącego skanu. Zmiana
@@ -38,7 +40,8 @@ Tab i Shift+Tab zmieniają fokus. Na suwaku użyj strzałek w lewo i w prawo.
 Enter w polu HEX zatwierdza sześć cyfr szesnastkowych z opcjonalnym znakiem
 `#`. Escape zamyka dodatkowy widok, anuluje oczekujące potwierdzenie,
 skanowanie lub łączenie, a w panelu przywraca zakładkę koloru.
-Motyw systemowy, jasny albo ciemny zapamiętuje [konfiguracja](configuration.md).
+[Konfiguracja](configuration.md#motyw) zapamiętuje motyw systemowy, jasny, ciemny lub OLED.
+Po zmianie widoku przewijanie wraca na początek strony.
 Przy małej wysokości można przewijać zawartość. Od 1100 jednostek logicznych
 diagnostyka mieści się obok sterowania.
 

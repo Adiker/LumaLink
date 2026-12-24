@@ -1,0 +1,602 @@
+# SPDX-License-Identifier: GPL-3.0-only
+msgid ""
+msgstr ""
+"Language: pl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgctxt "MainWindow"
+msgid "Power on your controller and click Scan to find nearby devices."
+msgstr "Włącz kontroler i wybierz „Szukaj”, aby znaleźć urządzenia w pobliżu."
+
+msgctxt "MainWindow"
+msgid "Single device"
+msgstr "Jeden cel"
+
+msgctxt "MainWindow"
+msgid "Groups"
+msgstr "Grupy"
+
+msgctxt "MainWindow"
+msgid "Controls"
+msgstr "Sterowanie"
+
+msgctxt "MainWindow"
+msgid "Saved"
+msgstr "Zapisane"
+
+msgctxt "MainWindow"
+msgid "Theme"
+msgstr "Motyw"
+
+msgctxt "MainWindow"
+msgid "System"
+msgstr "Systemowy"
+
+msgctxt "MainWindow"
+msgid "Light"
+msgstr "Jasny"
+
+msgctxt "MainWindow"
+msgid "Dark"
+msgstr "Ciemny"
+
+msgctxt "MainWindow"
+msgid "Rendering preview"
+msgstr "Podgląd renderowania"
+
+msgctxt "MainWindow"
+msgid "Size in pixels"
+msgstr "Rozmiar w pikselach"
+
+msgctxt "MainWindow"
+msgid "Scale"
+msgstr "Skala"
+
+msgctxt "MainWindow"
+msgid "Group"
+msgstr "Grupa"
+
+msgctxt "MainWindow"
+msgid "Device"
+msgstr "Urządzenie"
+
+msgctxt "MainWindow"
+msgid "Targets ("
+msgstr "Cele ("
+
+msgctxt "MainWindow"
+msgid "Bluetooth device"
+msgstr "Urządzenie Bluetooth"
+
+msgctxt "MainWindow"
+msgid "Cancel"
+msgstr "Anuluj"
+
+msgctxt "MainWindow"
+msgid "Scan"
+msgstr "Szukaj"
+
+msgctxt "MainWindow"
+msgid "Connect"
+msgstr "Połącz"
+
+msgctxt "MainWindow"
+msgid "Disconnect"
+msgstr "Rozłącz"
+
+msgctxt "MainWindow"
+msgid "Local scenes"
+msgstr "Sceny lokalne"
+
+msgctxt "MainWindow"
+msgid "Saved scenes"
+msgstr "Zapisane sceny"
+
+msgctxt "MainWindow"
+msgid "Run saved scene"
+msgstr "Uruchom zapisaną"
+
+msgctxt "MainWindow"
+msgid "New"
+msgstr "Nowa"
+
+msgctxt "MainWindow"
+msgid "Retry "
+msgstr "Ponów "
+
+msgctxt "MainWindow"
+msgid "Cancel scene"
+msgstr "Anuluj scenę"
+
+msgctxt "MainWindow"
+msgid "Confirm retry"
+msgstr "Potwierdź ponowienie"
+
+msgctxt "MainWindow"
+msgid "Retry selected"
+msgstr "Ponów zaznaczone"
+
+msgctxt "MainWindow"
+msgid "Scene settings"
+msgstr "Ustawienia sceny"
+
+msgctxt "MainWindow"
+msgid "Scene name"
+msgstr "Nazwa sceny"
+
+msgctxt "MainWindow"
+msgid "Save"
+msgstr "Zapisz"
+
+msgctxt "MainWindow"
+msgid "Duplicate"
+msgstr "Duplikuj"
+
+msgctxt "MainWindow"
+msgid "Confirm deletion"
+msgstr "Potwierdź usunięcie"
+
+msgctxt "MainWindow"
+msgid "Delete scene"
+msgstr "Usuń scenę"
+
+msgctxt "MainWindow"
+msgid "Add a saved device or the selection from Groups. Leave fields blank to keep their current values."
+msgstr "Dodaj zapisane urządzenie lub wybór z zakładki Grupy. Puste pola pozostaną bez zmian."
+
+msgctxt "MainWindow"
+msgid "Scene device"
+msgstr "Urządzenie sceny"
+
+msgctxt "MainWindow"
+msgid "Add target"
+msgstr "Dodaj cel"
+
+msgctxt "MainWindow"
+msgid "Add selection"
+msgstr "Dodaj wybór"
+
+msgctxt "MainWindow"
+msgid "Edit"
+msgstr "Edytuj"
+
+msgctxt "MainWindow"
+msgid "Remove target"
+msgstr "Usuń cel"
+
+msgctxt "MainWindow"
+msgid "Scene power"
+msgstr "Zasilanie sceny"
+
+msgctxt "MainWindow"
+msgid "Keep power state"
+msgstr "Bez zmiany zasilania"
+
+msgctxt "MainWindow"
+msgid "On"
+msgstr "Włącz"
+
+msgctxt "MainWindow"
+msgid "Off"
+msgstr "Wyłącz"
+
+msgctxt "MainWindow"
+msgid "Brightness %"
+msgstr "Jasność %"
+
+msgctxt "MainWindow"
+msgid "Scene brightness"
+msgstr "Jasność sceny"
+
+msgctxt "MainWindow"
+msgid "Brightness 0–100%"
+msgstr "Jasność 0–100%"
+
+msgctxt "MainWindow"
+msgid "Scene mode"
+msgstr "Tryb sceny"
+
+msgctxt "MainWindow"
+msgid "Keep mode"
+msgstr "Bez zmiany trybu"
+
+msgctxt "MainWindow"
+msgid "White"
+msgstr "Biel"
+
+msgctxt "MainWindow"
+msgid "Effect"
+msgstr "Efekt"
+
+msgctxt "MainWindow"
+msgid "MELK scene"
+msgstr "Scena MELK"
+
+msgctxt "MainWindow"
+msgid "White %"
+msgstr "Biel %"
+
+msgctxt "MainWindow"
+msgid "Warm %"
+msgstr "Ciepła %"
+
+msgctxt "MainWindow"
+msgid "Mode value"
+msgstr "Wartość trybu"
+
+msgctxt "MainWindow"
+msgid "White 0–100%"
+msgstr "Biel 0–100%"
+
+msgctxt "MainWindow"
+msgid "Warm 0–100%"
+msgstr "Ciepła 0–100%"
+
+msgctxt "MainWindow"
+msgid "Device catalogue ID"
+msgstr "ID z katalogu urządzenia"
+
+msgctxt "MainWindow"
+msgid "Speed %"
+msgstr "Szybkość %"
+
+msgctxt "MainWindow"
+msgid "Scene speed"
+msgstr "Szybkość sceny"
+
+msgctxt "MainWindow"
+msgid "Speed 0–100%"
+msgstr "Szybkość 0–100%"
+
+msgctxt "MainWindow"
+msgid "Apply to target"
+msgstr "Zastosuj do celu"
+
+msgctxt "MainWindow"
+msgid "Saved groups"
+msgstr "Zapisane grupy"
+
+msgctxt "MainWindow"
+msgid "Select"
+msgstr "Wybierz"
+
+msgctxt "MainWindow"
+msgid "Add to selection"
+msgstr "Dodaj do wyboru"
+
+msgctxt "MainWindow"
+msgid "Clear"
+msgstr "Wyczyść"
+
+msgctxt "MainWindow"
+msgid "Click a name to select one target. Ctrl toggles selection, Shift selects a range."
+msgstr "Kliknij nazwę, aby wybrać jeden cel. Ctrl zmienia wybór, Shift zaznacza zakres."
+
+msgctxt "MainWindow"
+msgid "Select targets from the current session. Changing the selection keeps devices connected."
+msgstr "Wybierz cele z bieżącej sesji. Zmiana zaznaczenia nie rozłącza urządzeń."
+
+msgctxt "MainWindow"
+msgid "Click Scan to find controllers."
+msgstr "Wybierz Szukaj, aby znaleźć kontrolery."
+
+msgctxt "MainWindow"
+msgid "Group name"
+msgstr "Nazwa grupy"
+
+msgctxt "MainWindow"
+msgid "Save new group"
+msgstr "Zapisz nową"
+
+msgctxt "MainWindow"
+msgid "Replace selected"
+msgstr "Zastąp wybraną"
+
+msgctxt "MainWindow"
+msgid "Delete group"
+msgstr "Usuń grupę"
+
+msgctxt "MainWindow"
+msgid "Saving a group also saves new devices. Deleting a group keeps the devices."
+msgstr "Zapis grupy zapamięta też nowe urządzenia. Usunięcie grupy zachowa urządzenia."
+
+msgctxt "MainWindow"
+msgid "Show controls"
+msgstr "Pokaż sterowanie"
+
+msgctxt "MainWindow"
+msgid "Mixed or unknown values · "
+msgstr "Różne lub nieznane wartości · "
+
+msgctxt "MainWindow"
+msgid "No shared effects. Select controllers from the same family to set an effect or EQ."
+msgstr "Brak wspólnego katalogu efektów. Wybierz kontrolery jednej rodziny, aby ustawić efekt lub EQ."
+
+msgctxt "MainWindow"
+msgid "Saved devices"
+msgstr "Zapisane urządzenia"
+
+msgctxt "MainWindow"
+msgid "Saved device"
+msgstr "Zapisane urządzenie"
+
+msgctxt "MainWindow"
+msgid "Rebind the saved device to the selected scan result?"
+msgstr "Zastąpić powiązanie zapisanego urządzenia wybranym wynikiem skanowania?"
+
+msgctxt "MainWindow"
+msgid "Scan for a device, select it above and enter a name."
+msgstr "Wyszukaj urządzenie, wybierz je u góry i nadaj mu nazwę."
+
+msgctxt "MainWindow"
+msgid "Saved device found. You can rename it or choose a different binding."
+msgstr "Znaleziono zapisane urządzenie. Możesz zmienić nazwę lub wybrać inne powiązanie."
+
+msgctxt "MainWindow"
+msgid "No match. Scan for the device and select it above."
+msgstr "Brak dopasowania. Wyszukaj urządzenie i wybierz je z listy u góry."
+
+msgctxt "MainWindow"
+msgid "Device name"
+msgstr "Nazwa urządzenia"
+
+msgctxt "MainWindow"
+msgid "Device name (1–64 characters)"
+msgstr "Nazwa urządzenia (1–64 znaki)"
+
+msgctxt "MainWindow"
+msgid "Save as new"
+msgstr "Zapamiętaj jako nowe"
+
+msgctxt "MainWindow"
+msgid "Confirm binding"
+msgstr "Potwierdź powiązanie"
+
+msgctxt "MainWindow"
+msgid "Rebind / save name"
+msgstr "Powiąż ponownie / zapisz nazwę"
+
+msgctxt "MainWindow"
+msgid "Colour"
+msgstr "Kolor"
+
+msgctxt "MainWindow"
+msgid "Speed"
+msgstr "Szybkość"
+
+msgctxt "MainWindow"
+msgid "Effects"
+msgstr "Efekty"
+
+msgctxt "MainWindow"
+msgid "Microphone"
+msgstr "Mikrofon"
+
+msgctxt "MainWindow"
+msgid "Hue"
+msgstr "Odcień"
+
+msgctxt "MainWindow"
+msgid "Hex colour"
+msgstr "Kolor HEX"
+
+msgctxt "MainWindow"
+msgid "RGB colour"
+msgstr "Kolor RGB"
+
+msgctxt "MainWindow"
+msgid "Send colour"
+msgstr "Wyślij kolor"
+
+msgctxt "MainWindow"
+msgid "Recent"
+msgstr "Ostatnie"
+
+msgctxt "MainWindow"
+msgid "Recently selected colours will appear here."
+msgstr "Tutaj pojawią się ostatnio wybrane kolory."
+
+msgctxt "MainWindow"
+msgid "Select recent RGB colour "
+msgstr "Wybierz ostatni kolor RGB "
+
+msgctxt "MainWindow"
+msgid "Enter six hex digits, e.g. #FF7020. Enter sends the colour only when connected."
+msgstr "Wpisz 6 cyfr HEX, np. #FF7020. Enter wysyła kolor tylko przy aktywnym połączeniu."
+
+msgctxt "MainWindow"
+msgid "Send white"
+msgstr "Wyślij biel"
+
+msgctxt "MainWindow"
+msgid "Warm "
+msgstr "Ciepła "
+
+msgctxt "MainWindow"
+msgid "%   ·   Cool "
+msgstr "%   ·   Zimna "
+
+msgctxt "MainWindow"
+msgid "Send mix"
+msgstr "Wyślij proporcje"
+
+msgctxt "MainWindow"
+msgid "Effects "
+msgstr "Efekty "
+
+msgctxt "MainWindow"
+msgid "Built-in scenes"
+msgstr "Sceny sprzętowe"
+
+msgctxt "MainWindow"
+msgid "Find effect"
+msgstr "Szukaj efektu"
+
+msgctxt "MainWindow"
+msgid "Name, group or ID"
+msgstr "Nazwa, grupa lub ID"
+
+msgctxt "MainWindow"
+msgid "Catalogue"
+msgstr "Katalog"
+
+msgctxt "MainWindow"
+msgid "No results"
+msgstr "Brak wyników"
+
+msgctxt "MainWindow"
+msgid "Results  "
+msgstr "Wyniki  "
+
+msgctxt "MainWindow"
+msgid "Run"
+msgstr "Uruchom"
+
+msgctxt "MainWindow"
+msgid "Factory scenes stored on the controller. Experimental support."
+msgstr "Sceny zapisane fabrycznie w kontrolerze. Obsługa eksperymentalna."
+
+msgctxt "MainWindow"
+msgid "Send speed"
+msgstr "Wyślij szybkość"
+
+msgctxt "MainWindow"
+msgid "Controller microphone · experimental support. The app does not record audio."
+msgstr "Mikrofon kontrolera · obsługa eksperymentalna. Aplikacja nie nagrywa dźwięku."
+
+msgctxt "MainWindow"
+msgid "Enable microphone"
+msgstr "Włącz mikrofon"
+
+msgctxt "MainWindow"
+msgid "Disable microphone"
+msgstr "Wyłącz mikrofon"
+
+msgctxt "MainWindow"
+msgid "Microphone sensitivity"
+msgstr "Czułość mikrofonu"
+
+msgctxt "MainWindow"
+msgid "Send sensitivity"
+msgstr "Wyślij czułość"
+
+msgctxt "MainWindow"
+msgid "Send EQ mode"
+msgstr "Wyślij tryb EQ"
+
+msgctxt "MainWindow"
+msgid "Brightness"
+msgstr "Jasność"
+
+msgctxt "MainWindow"
+msgid "Send brightness"
+msgstr "Wyślij jasność"
+
+msgctxt "MainWindow"
+msgid "The preview and sliders show your selection. The controller does not report the light’s state."
+msgstr "Podgląd i suwaki pokazują wybór. Kontroler nie potwierdza stanu światła."
+
+msgctxt "MainWindow"
+msgid "Diagnostics  ·  "
+msgstr "Diagnostyka  ·  "
+
+msgctxt "MainWindow"
+msgid "fff0 / mixed"
+msgstr "fff0 / mieszane"
+
+msgctxt "MainWindow"
+msgid "No profile selected"
+msgstr "Brak wybranego profilu"
+
+msgctxt "MainWindow"
+msgid "FFF0 / FFF3 · ready"
+msgstr "FFF0 / FFF3 · gotowe"
+
+msgctxt "MainWindow"
+msgid "no session"
+msgstr "brak sesji"
+
+msgctxt "MainWindow"
+msgid "closing"
+msgstr "zamykanie"
+
+msgctxt "MainWindow"
+msgid "connecting and verifying"
+msgstr "łączenie i weryfikacja"
+
+msgctxt "MainWindow"
+msgid "RGB  ·  Brightness"
+msgstr "RGB  ·  Jasność"
+
+msgctxt "MainWindow"
+msgid "  ·  Microphone"
+msgstr "  ·  Mikrofon"
+
+msgctxt "MainWindow"
+msgid "  ·  Built-in scenes"
+msgstr "  ·  Sceny sprzętowe"
+
+msgctxt "MainWindow"
+msgid "History without names or addresses · newest events first"
+msgstr "Historia bez nazw i adresów · najnowsze zdarzenia na górze"
+
+msgctxt "MainWindow"
+msgid "Event history"
+msgstr "Historia zdarzeń"
+
+msgctxt "MainWindow"
+msgid "Back to controls"
+msgstr "Wróć do sterowania"
+
+msgctxt "MainWindow"
+msgid "Licences and source code  ·  LumaLink "
+msgstr "Licencje i kod źródłowy  ·  LumaLink "
+
+msgctxt "MainWindow"
+msgid "© 2026 Adiker and LumaLink contributors · GPL-3.0-only\nYou may modify and distribute this program under GPLv3. No warranty to the extent permitted by law. Slint under GPLv3. LED_UNION under MIT."
+msgstr "© 2026 Adiker i współautorzy LumaLink · GPL-3.0-only\nMożesz modyfikować i rozpowszechniać program na warunkach GPLv3. Bez gwarancji w zakresie dozwolonym prawem. Slint na GPLv3. LED_UNION na MIT."
+
+msgctxt "MainWindow"
+msgid "Source code URL"
+msgstr "Adres kodu źródłowego"
+
+msgctxt "MainWindow"
+msgid "Open source code"
+msgstr "Otwórz źródła"
+
+msgctxt "MainWindow"
+msgid "Select document"
+msgstr "Wybierz dokument"
+
+msgctxt "MainWindow"
+msgid "Licence text"
+msgstr "Treść licencji"
+
+msgctxt "MainWindow"
+msgid "Scenes"
+msgstr "Sceny"
+
+msgctxt "MainWindow"
+msgid "Diagnostics"
+msgstr "Diagnostyka"
+
+msgctxt "MainWindow"
+msgid "Licences and source code"
+msgstr "Licencje i kod źródłowy"
+
+msgctxt "MainWindow"
+msgid "fff0  ·  experimental     /     "
+msgstr "fff0  ·  eksperymentalny     /     "
+
+msgctxt "MainWindow"
+msgid "Retry save"
+msgstr "Ponów zapis"
+
+msgctxt "MainWindow"
+msgid "Close"
+msgstr "Zamknij"
+
+msgctxt "MainWindow"
+msgid "Language"
+msgstr "Język"

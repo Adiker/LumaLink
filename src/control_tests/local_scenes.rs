@@ -326,7 +326,7 @@ fn v3_backup_snapshot_survives_group_changes_alias_and_restart() {
     assert_eq!(loaded.scenes, [scene]);
     let mut doc: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(doc["version"], 4);
+    assert_eq!(doc["version"], 5);
     let entries = &mut doc["config"]["scenes"][0]["entries"];
     entries[1] = entries[0].clone();
     std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();

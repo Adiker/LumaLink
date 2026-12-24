@@ -1,45 +1,95 @@
-# LumaLink
+<p align="center">
+  <img src="packaging/lumalink.svg" width="88" alt="">
+</p>
+<h1 align="center">LumaLink</h1>
+<p align="center">
+  <strong>English</strong> · <a href="README.pl.md">Polski</a>
+</p>
+<p align="center">
+  <a href="https://github.com/Adiker/LumaLink/releases/latest">Download</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#first-connection">First connection</a> ·
+  <a href="docs/quickstart.en.md#troubleshooting">Troubleshooting</a> ·
+  <a href="docs/README.md">Documentation</a>
+</p>
 
-LumaLink to projekt desktopowego kontrolera oświetlenia Bluetooth Low Energy
-dla Linuksa i Windows. Interfejs Slint umożliwia wyszukiwanie i równoległe
-sterowanie kontrolerami fff0. Panel pokazuje funkcje wspólne dla wybranych urządzeń.
+Control Bluetooth Low Energy (BLE) LED strips from **Linux or Windows**.
+Set a colour on one strip, adjust several lights together or save a scene
+that gives each light its own settings.
 
-[Pobierz wydanie](https://github.com/Adiker/LumaLink/releases/latest) ·
-[Instalacja i warianty AUR](docs/packaging.md) · [Pierwsze kroki](docs/quickstart.md)
+**English and Polish** · Choose **English** from the **Polski** dropdown
+next to the theme selector. The change is immediate and saved locally.
+The language selector and OLED theme are available from version 0.2.0.
 
-Na Arch Linux wybierz jeden pakiet: `lumalink` (stabilne źródła),
-`lumalink-bin` (gotowy program) lub `lumalink-git` (bieżący main).
+![LumaLink in English with the RGB colour picker and brightness controls](docs/images/lumalink-en.png)
 
-Etap 03 dodaje do biblioteki
-[model domenowy](docs/model.md). Etap 04 udostępnia [wzorce fff0](docs/fff0-vectors.md)
-do testów. Etap 05 dodaje [identyfikację fff0 i kontrolę GATT](docs/fff0-identification.md).
-Etap 06 udostępnia [kodery ramek i katalogi efektów](docs/fff0-encoding.md).
-Etap 07 dodaje [testowy symulator transportu BLE](docs/transport.md).
-Etap 08 łączy [sesje i kolejki poleceń](docs/sessions.md) z symulatorem.
-Etap 09 dodaje [adapter BlueZ i WinRT oraz diagnostykę BLE](docs/ble.md).
-Etap 10 łączy [panel Slint z sesją Tokio](docs/control.md).
-Etap 11 dodaje [ustawienia, zapis urządzeń i ponowne powiązanie](docs/configuration.md).
-Etap 12 udostępnia [panel fff0, diagnostykę i licencje offline](docs/panel.md).
-Etap 13 dodaje [grupy i wielokrotny wybór urządzeń](docs/groups.md).
-Etap 14 udostępnia [sceny lokalne i selektywne ponawianie](docs/scenes.md).
-Etap 15 zawiera [wyniki F6 na Linuksie i procedurę próby na Windows](docs/f6.md).
-Etap 16 dokumentuje [budżety pamięci, CPU i czasu startu](docs/budgets.md).
-Etap 17 dodaje [pakiety AUR, AppImage, DEB i NSIS oraz archiwum źródeł](docs/packaging.md).
+## What you can do
+
+- **Appearance** — follow the system theme or choose Light, Dark or [OLED with a pure black background](docs/images/lumalink-oled-en.png).
+- **Colour and brightness** — pick a colour, enter a hex value like `#FF7020` or adjust brightness separately. Compatible controllers also offer white and colour temperature controls.
+- **Effects** — search by name or ID, set the speed or use the controller’s built-in microphone to react to sound.
+- **Groups** — select several strips and send the same command to all of them. The panel shows the controls they share.
+- **Local scenes** — dim the desk light, turn off the shelf and start an effect behind the monitor in one action. LumaLink saves devices, groups and scenes on your computer.
+
+## Compatible controllers
+
+Support for the **FFF0** profile is experimental. LumaLink checks the Bluetooth
+name, then looks for a writable **FFF3** characteristic in the **FFF0** service.
+
+| Family | Bluetooth name starts with | Effects | Built-in scenes |
+|---|---|---:|---:|
+| MELK | `MELK-` | 213 | 28 |
+| Lotus | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
+
+The table lists the app’s catalogues. [Hardware tests](docs/f6.md) cover one
+**MELK-OA21 A1 on Linux**. Lotus, physical BLE on Windows and multi-controller
+groups still need hardware testing.
+
+## Installation
+
+Use a **64-bit x86** computer with a BLE adapter. Linux requires BlueZ.
+Windows requires the Visual C++ x64 runtime. Download the file for your
+system from the [latest release](https://github.com/Adiker/LumaLink/releases/latest).
+Replace `VERSION` with the version in the downloaded filename.
+
+| System | Installation |
+|---|---|
+| Arch Linux / EndeavourOS | For the prebuilt AUR package, run `yay -S lumalink-bin`. Alternatively, install the downloaded package with `sudo pacman -U ./lumalink-VERSION-1-x86_64.pkg.tar.zst`. |
+| Ubuntu 24.04 | Run `sudo apt install ./lumalink_VERSION_amd64.deb` in the download directory. |
+| Linux AppImage | Run `chmod +x LumaLink-VERSION-x86_64.AppImage`, then `./LumaLink-VERSION-x86_64.AppImage`. |
+| Windows x64 | Run `LumaLink-VERSION-x64.exe` and open LumaLink from Start. The installer is unsigned. |
+
+On Arch, choose **one** AUR package. To build from source, use
+`yay -S lumalink` for the stable release or `yay -S lumalink-git` for `main`.
+
+## First connection
+
+The steps below use the English interface. [Polish instructions](README.pl.md#pierwsze-połączenie) are also available.
+
+1. Power on the controller, enable Bluetooth and disconnect the phone app.
+2. Click **Scan**. Wait 10 seconds, check the device ID and click **Connect**.
+3. Once connected, click **On**, pick a colour and click **Send colour**. Use **Send brightness** to send brightness separately.
+
+**Sent** means the Bluetooth write completed. Check the strip to
+confirm the result. See the [user guide](docs/quickstart.en.md) for saved
+devices, groups, scenes and connection problems.
+
+## Build from source
+
+With Rustup and the [system dependencies](docs/quickstart.en.md#build-requirements)
+installed, run these commands from the repository root.
 
 ```sh
 cargo run --release --locked
-cargo run --release --locked --no-default-features --features femtovg
+cargo test --locked
 ```
 
-Pierwsze polecenie uruchamia wariant Software, drugie FemtoVG z OpenGL.
-Opcja `--version` wypisuje wersję bez otwierania okna. Opcja `--probe`
-uruchamia wzorzec graficzny z Etapu 02 bez uruchamiania Bluetooth.
+The default build uses software rendering. For FemtoVG with OpenGL, run
+`cargo run --release --locked --no-default-features --features femtovg`.
+Pass `-- --version` to print the version or `-- --probe` to test the UI without Bluetooth.
 
-[Porównanie rendererów](docs/renderers.md) · [Budowanie i testy](docs/building.md) ·
-[Audyt zależności](docs/licensing.md) · [Noty autorów](THIRD_PARTY_NOTICES.md) ·
-[GPL-3.0-only](COPYING)
+## Further reading
 
-## Dokumentacja wydania
-
-[Instrukcja użytkownika i rozwiązywanie problemów](docs/quickstart.md) ·
-[Odbiór próbnego wydania i procedura dla dewelopera](docs/release.md)
+- [Documentation by topic](docs/README.md) — user guides, BLE protocol, architecture and test reports. Detailed technical notes are in Polish.
+- [Release history](CHANGELOG.md) · [Report an issue](https://github.com/Adiker/LumaLink/issues)
+- [GPL-3.0-only](COPYING) · [Third-party notices](THIRD_PARTY_NOTICES.md)

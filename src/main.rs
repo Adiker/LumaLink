@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[macro_use]
+mod i18n;
 #[cfg(feature = "budget")]
 mod budget;
 mod config;
@@ -60,6 +62,14 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     let probe = std::env::args_os().nth(1).as_deref() == Some("--probe".as_ref());
     ui.set_probe(probe);
+    if probe {
+        i18n::Language::Pl.apply(&ui);
+        let weak = ui.as_weak();
+        ui.on_change_language(move |index| {
+            let language = crate::i18n::Language::from_index(index);
+            language.apply(&weak.unwrap());
+        });
+    }
     ui.show()?;
     #[cfg(feature = "budget")]
     if std::env::args_os().nth(1).as_deref() == Some("--budget-start".as_ref()) {
@@ -127,9 +137,11 @@ fn run_window(
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
     let result = slint::run_event_loop();
     drop(tx);
-    worker
-        .join()
-        .map_err(|_| slint::PlatformError::Other("Błąd wątku Bluetooth".into()))?;
+    worker.join().map_err(|_| {
+        slint::PlatformError::Other(
+            crate::i18n::text("Błąd wątku Bluetooth", "Bluetooth worker failed").into(),
+        )
+    })?;
     writer.finish()?;
     result
 }
@@ -162,10 +174,20 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
                 ui.set_closing(true);
             }
             Ok(()) => {}
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                ui.set_status("Kolejka jest pełna. Spróbuj ponownie.".into())
-            }
-            Err(_) => ui.set_status("Wątek Bluetooth jest niedostępny.".into()),
+            Err(mpsc::error::TrySendError::Full(_)) => ui.set_status(
+                crate::i18n::text(
+                    "Kolejka jest pełna. Spróbuj ponownie.",
+                    "The queue is full. Try again.",
+                )
+                .into(),
+            ),
+            Err(_) => ui.set_status(
+                crate::i18n::text(
+                    "Wątek Bluetooth jest niedostępny.",
+                    "Bluetooth worker unavailable.",
+                )
+                .into(),
+            ),
         }
     };
     let f = send.clone();
@@ -193,8 +215,13 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
         if let Some(id) = library.lock().unwrap().identity(i) {
             f(Request::Connect(i, id))
         } else {
-            weak.unwrap()
-                .set_status("Profil nie pasuje do powiązania.".into());
+            weak.unwrap().set_status(
+                crate::i18n::text(
+                    "Profil nie pasuje do powiązania.",
+                    "The profile does not match the binding.",
+                )
+                .into(),
+            );
         }
     });
     let f = send.clone();

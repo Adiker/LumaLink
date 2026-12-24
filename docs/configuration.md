@@ -1,4 +1,30 @@
-# Etap 11 · Konfiguracja i urządzenia
+# Konfiguracja i zapisane urządzenia
+
+[Dokumentacja](README.md) · [Pierwsze kroki](quickstart.md)
+
+## Język interfejsu
+
+Na pasku obok motywu wybierz **Polski** lub **English**. Domyślny język
+to polski. W pliku ustawień pole `settings.language` przyjmuje `pl` lub `en`.
+Zmiana nie przerywa połączenia, nie wysyła poleceń do kontrolerów i nie
+zmienia nazw urządzeń, grup ani scen. W trybie tylko do odczytu wybór
+obowiązuje do zamknięcia programu.
+
+## Motyw
+
+Lista **Motyw** na górnym pasku zmienia wygląd aplikacji od razu.
+Na wąskim ekranie wybierz listę po prawej stronie języka.
+W konfiguracji pole `settings.theme` przyjmuje następujące wartości.
+
+| Opcja | Wartość | Wygląd |
+|---|---|---|
+| Systemowy | `system` | Zgodny z ustawieniami systemu |
+| Jasny | `light` | Jasne tło i ciemny tekst |
+| Ciemny | `dark` | Grafitowe tło i jasny tekst |
+| OLED | `oled` | Czarne tło `#000000` i ciemne kontrolki |
+
+Motyw zmienia tylko wygląd okna. Kolor wysyłany do kontrolera pozostaje taki sam.
+W trybie tylko do odczytu zmiana obowiązuje do zamknięcia programu.
 
 ## Obsługa
 
@@ -6,7 +32,7 @@
    Otwórz **Zapisane**, wpisz nazwę (1–64 znaki) i wybierz **Zapamiętaj jako nowe**.
    Odczekaj do komunikatu „Zapisano”.
 2. Po restarcie zakładka **Zapisane** jest dostępna także bez radia.
-   Program odtwarza motyw i wybór zapisanego urządzenia. Skan i połączenie
+   Program odtwarza język, motyw i wybór zapisanego urządzenia. Skan i połączenie
    uruchamiasz ręcznie. Polecenia sterujące nie są odtwarzane.
 3. Po zmianie adresu lub adaptera wybierz zapisany wpis, a następnie
    odpowiedni wynik skanu na górze. Sprawdź oba identyfikatory, wybierz
@@ -23,16 +49,16 @@
 - Windows używa `%LOCALAPPDATA%\LumaLink\config.json`.
 
 Plik zawiera nazwy i identyfikatory Bluetooth. Usuń je przed udostępnieniem
-pliku. [Serde](../src/config.rs) zapisuje wersję 4, ustawienia widoku,
+pliku. [Serde](../src/config.rs) zapisuje wersję 5, ustawienia widoku,
 rekordy urządzeń, [grupy](groups.md) i [sceny lokalne](scenes.md). Trwały identyfikator ma postać UUID v4. Wskazówka
 profilu nie zastępuje rozpoznania z bieżącego skanu ani kontroli GATT.
 Stan sesji, wyniki skanów, kolejki i poziomy suwaków pozostają w pamięci.
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "config": {
-    "settings": { "theme": "system", "selected": null },
+    "settings": { "theme": "system", "language": "pl", "selected": null },
     "devices": [],
     "groups": [],
     "scenes": []
@@ -45,8 +71,13 @@ pola `version` i `devices` na głównym poziomie. Migracja dodaje domyślne
 ustawienia i zachowuje oryginalne bajty w `config.v1.bak`. Migracja z v2
 zachowuje ustawienia i urządzenia oraz tworzy kopię `config.v2.bak`.
 Oba formaty otrzymują pustą listę grup. Migracja z v3 zachowuje także
-grupy i zapisuje oryginał w `config.v3.bak`. Każda migracja do v4 dodaje
-pustą listę scen. Istniejąca kopia o innej zawartości
+grupy i zapisuje oryginał w `config.v3.bak`. Migracje z wersji 1–3 dodają
+pustą listę scen. Przy migracji z v4 program zachowuje także sceny
+i tworzy `config.v4.bak`. Wersja 5 dodaje język interfejsu. Starsza
+aplikacja nie odczyta pliku v5. Przed powrotem do starszej wersji zamknij
+program, zachowaj bieżący plik i przywróć odpowiednią kopię jako `config.json`.
+
+Istniejąca kopia o innej zawartości
 blokuje migrację. Uszkodzony dokument, nieobsługiwana wersja lub błędne
 dane włączają tryb tylko do odczytu. Po naprawie pliku uruchom program ponownie.
 

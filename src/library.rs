@@ -86,9 +86,7 @@ impl Library {
             .collect()
     }
 
-    fn render_selection(&self, ui: &MainWindow) {
-        let selected = self.targets();
-        ui.set_target_count(selected.len() as i32);
+    fn target_summary(ui: &MainWindow, selected: &[groups::Target]) {
         ui.set_target_summary(
             selected
                 .iter()
@@ -97,6 +95,12 @@ impl Library {
                 .join("  •  ")
                 .into(),
         );
+    }
+
+    fn render_selection(&self, ui: &MainWindow) {
+        let selected = self.targets();
+        ui.set_target_count(selected.len() as i32);
+        Self::target_summary(ui, &selected);
         ui.set_can_join(
             selected.iter().any(|t| t.candidate.is_some())
                 && selected.iter().all(|t| t.profile.is_some()),
@@ -200,7 +204,12 @@ impl Library {
                     let replace = if action == Update {
                         Some(
                             current
-                                .ok_or_else(|| io::Error::other("Wybierz grupę."))?
+                                .ok_or_else(|| {
+                                    io::Error::other(crate::i18n::text(
+                                        "Wybierz grupę.",
+                                        "Select a group.",
+                                    ))
+                                })?
                                 .id,
                         )
                     } else {
@@ -250,7 +259,7 @@ impl Library {
         self.rebuild(ui);
     }
 
-    fn refresh(&self, ui: &MainWindow) {
+    fn device_labels(&self, ui: &MainWindow) {
         ui.set_devices(model(self.scan.iter().map(|c| {
             let label = control::label(c);
             match self.data.known(c) {
@@ -262,9 +271,15 @@ impl Library {
             let locator = d
                 .binding
                 .as_ref()
-                .map_or("bez powiązania", |b| b.peripheral.as_str());
+                .map_or(crate::i18n::text("bez powiązania", "unbound"), |b| {
+                    b.peripheral.as_str()
+                });
             format!("{} · {locator}", d.alias)
         })));
+    }
+
+    fn refresh(&self, ui: &MainWindow) {
+        self.device_labels(ui);
         let index = self
             .data
             .devices
@@ -303,9 +318,11 @@ impl Library {
         let rev = ui.get_revision().wrapping_add(1);
         ui.set_revision(rev);
         ui.set_save_error(false);
-        ui.set_notice("Zapisywanie…".into());
+        ui.set_notice(crate::i18n::text("Zapisywanie…", "Saving…").into());
         if self.tx.send(Some((rev, self.data.clone()))).is_err() {
-            ui.set_notice("Zapis jest niedostępny.".into());
+            ui.set_notice(
+                crate::i18n::text("Zapis jest niedostępny.", "Saving unavailable.").into(),
+            );
         }
     }
 }
@@ -320,7 +337,11 @@ impl Writer {
         let _ = self.tx.send(None);
         self.worker
             .join()
-            .map_err(|_| PlatformError::Other("Błąd wątku zapisu".into()))?
+            .map_err(|_| {
+                PlatformError::Other(
+                    crate::i18n::text("Błąd wątku zapisu", "Save worker failed").into(),
+                )
+            })?
             .map_err(|e| PlatformError::Other(e.to_string()))
     }
 }
@@ -361,7 +382,7 @@ pub fn start(
         Ok((store, data)) => (Some(store), data),
         Err(e) => {
             ui.set_read_only(true);
-            ui.set_notice(format!("Tylko odczyt. {e}").into());
+            ui.set_notice(tr_format!("Tylko odczyt. {e}", "Read only. {e}").into());
             (None, Config::default())
         }
     };
@@ -372,16 +393,24 @@ pub fn start(
         .spawn(move || {
             let Some(store) = store else { return Ok(()) };
             write_loop(store, rx, |rev, result| {
-                let error = result.as_ref().err().map(|e| format!("Nie zapisano. {e}"));
+                let error = result
+                    .as_ref()
+                    .err()
+                    .map(|e| tr_format!("Nie zapisano. {e}", "Save failed. {e}"));
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     if ui.get_revision() == rev {
                         ui.set_save_error(error.is_some());
-                        ui.set_notice(error.unwrap_or_else(|| "Zapisano.".into()).into());
+                        ui.set_notice(
+                            error
+                                .unwrap_or_else(|| crate::i18n::text("Zapisano.", "Saved.").into())
+                                .into(),
+                        );
                     }
                 });
             })
         })
         .map_err(|e| PlatformError::Other(e.to_string()))?;
+    data.settings.language.apply(ui);
     ui.set_theme_index(data.settings.theme as i32);
     let mut library = Library {
         editor: Default::default(),
@@ -473,6 +502,29 @@ pub fn start(
     });
     let shared = library.clone();
     let weak = ui.as_weak();
+    ui.on_change_language(move |index| {
+        let ui = weak.unwrap();
+        let mut lib = shared.lock().unwrap();
+        let language = crate::i18n::Language::from_index(index);
+        language.apply(&ui);
+        crate::panel::document_labels(&ui);
+        lib.device_labels(&ui);
+        // Keep the current selection, draft, effect filter and active sessions intact.
+        let translated_rows = groups::roster(&lib.data, &lib.scan);
+        for (row, translated) in lib.rows.iter_mut().zip(translated_rows) {
+            row.label = translated.label;
+        }
+        Library::target_summary(&ui, &lib.targets());
+        lib.render_reports(&ui);
+        lib.editor.preview(&ui, &lib.data);
+        lib.render_playback(&ui);
+        if !ui.get_read_only() && lib.data.settings.language != language {
+            lib.data.settings.language = language;
+            lib.save(&ui);
+        }
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
     ui.on_change_theme(move |index| {
         let ui = weak.unwrap();
         if ui.get_read_only() {
@@ -482,6 +534,7 @@ pub fn start(
         lib.data.settings.theme = match index {
             1 => Theme::Light,
             2 => Theme::Dark,
+            3 => Theme::Oled,
             _ => Theme::System,
         };
         lib.save(&ui);
