@@ -1,0 +1,22 @@
+name: Verify public LumaLink 0.1.0 installer
+on:
+  push:
+    branches: [codex/stage19-release-check]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download without credentials and verify the tag build
+        shell: pwsh
+        run: |
+          New-Item out -ItemType Directory
+          $file = 'LumaLink-0.1.0-x64.exe'
+          Invoke-WebRequest "https://github.com/Adiker/LumaLink/releases/download/v0.1.0/$file" -OutFile "out/$file"
+          if ((Get-FileHash "out/$file").Hash -ne 'fed59f8efceda38ed33f274d9993dc5e8c2f0d0bc2a5711cfd0c049dc67c72f0') { throw 'Checksum mismatch' }
+          ./published/test-windows.ps1 (Resolve-Path out) '0.1.0'
