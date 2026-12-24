@@ -88,3 +88,28 @@ obejmuje migracji historycznego formatu ustawień. NSIS dodatkowo instaluje
 program ponownie. Na jednorazowej maszynie Windows CI tworzy tymczasowe
 konto standardowe do próby NSIS i sprawdza diagnostykę braku aktywnego
 adaptera przez ble_probe. Weryfikacja fizycznego BLE wymaga radia i kontrolera.
+
+## Trzy warianty AUR
+
+Wybierz jeden pakiet. Wszystkie instalują polecenie `lumalink`, ikonę
+`lumalink` i plik `lumalink.desktop`. Identyfikator Wayland i klasa X11
+pozostają takie same po zmianie wariantu. Plasma używa ich do powiązania
+okna z ikoną w przełączniku Alt+Tab. Zamknij aplikację przed zmianą pakietu.
+
+| Pakiet | Instalacja | Źródło |
+|---|---|---|
+| lumalink | `yay -S lumalink` | Stabilne źródła z wydania, budowa offline po pobraniu |
+| lumalink-bin | `yay -S lumalink-bin` | Gotowy pakiet Arch z tego samego wydania, bez kompilacji Rust |
+| lumalink-git | `yay -S lumalink-git` | Bieżący main, zależności z Cargo.lock, wersja z tagu i rewizji |
+
+Warianty -git i -bin udostępniają nazwę lumalink i deklarują konflikt z nią.
+Przy zmianie zaakceptuj zastąpienie poprzedniego pakietu. Konfiguracja
+pozostaje w tym samym katalogu. Aby sprawdzić nowe commity wersji Git,
+użyj `yay -Syu --devel`.
+
+Do przygotowania stabilnych receptur uruchom `bash packaging/aur.sh PLIK KATALOG`
+osobno dla archiwum źródeł i pliku .pkg.tar.zst z wydania. Użyj różnych
+katalogów. Sprawdź SHA-256 z wydaniem i wygenerowane .SRCINFO.
+Dla wersji Git skopiuj packaging/PKGBUILD-git jako PKGBUILD, uruchom
+`makepkg`, a następnie `makepkg --printsrcinfo > .SRCINFO`. Publikuj tylko
+PKGBUILD i .SRCINFO w odpowiednim repozytorium AUR.
