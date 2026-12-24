@@ -4,6 +4,12 @@ LumaLink to projekt desktopowego kontrolera oświetlenia Bluetooth Low Energy
 dla Linuksa i Windows. Interfejs Slint umożliwia wyszukiwanie i równoległe
 sterowanie kontrolerami fff0. Panel pokazuje funkcje wspólne dla wybranych urządzeń.
 
+[Pobierz wydanie](https://github.com/Adiker/LumaLink/releases/latest) ·
+[Instalacja i warianty AUR](docs/packaging.md) · [Pierwsze kroki](docs/quickstart.md)
+
+Na Arch Linux wybierz jeden pakiet: `lumalink` (stabilne źródła),
+`lumalink-bin` (gotowy program) lub `lumalink-git` (bieżący main).
+
 Etap 03 dodaje do biblioteki
 [model domenowy](docs/model.md). Etap 04 udostępnia [wzorce fff0](docs/fff0-vectors.md)
 do testów. Etap 05 dodaje [identyfikację fff0 i kontrolę GATT](docs/fff0-identification.md).
@@ -33,7 +39,7 @@ uruchamia wzorzec graficzny z Etapu 02 bez uruchamiania Bluetooth.
 [Audyt zależności](docs/licensing.md) · [Noty autorów](THIRD_PARTY_NOTICES.md) ·
 [GPL-3.0-only](COPYING)
 
-## Odbiór wersji 0.1.0
+## Dokumentacja wydania
 
 [Instrukcja użytkownika i rozwiązywanie problemów](docs/quickstart.md) ·
 [Odbiór próbnego wydania i procedura dla dewelopera](docs/release.md)

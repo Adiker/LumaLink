@@ -1,3 +1,11 @@
+# LumaLink 0.1.1
+
+- W KDE Plasma okna używają identyfikatora Wayland i klasy X11 zgodnych
+  z lumalink.desktop, aby przełącznik Alt+Tab mógł pokazać ikonę LumaLink.
+- W AUR obok stabilnego pakietu ze źródeł dostępne są lumalink-bin
+  z gotowym programem oraz lumalink-git z gałęzi main.
+  Wszystkie warianty używają dotychczasowej konfiguracji.
+
 # LumaLink 0.1.0
 
 Pierwsza wersja testowa dla Linux x86-64 i Windows x64 obsługuje

@@ -30,13 +30,12 @@ plikach wskazuje commit, z którego zbudowano program. Okno „Licencje i kod
 **Arch Linux.** Sprawdź PKGBUILD i .SRCINFO. Do próby przed wydaniem
 umieść zweryfikowane archiwum z zadania source obok PKGBUILD.
 Uruchom `makepkg -si` jako zwykły użytkownik albo zainstaluj gotowy
-pakiet przez `sudo pacman -U ./lumalink-0.1.0-1-x86_64.pkg.tar.zst`.
+pakiet przez `sudo pacman -U ./lumalink-0.1.1-1-x86_64.pkg.tar.zst`.
 Przy aktualizacji użyj nowszego pakietu. Usuwanie przez
-`sudo pacman -R lumalink`. Receptura wskazuje przyszły zasób wydania
-w GitHub Releases. Adres zacznie działać po publikacji odpowiedniego pliku.
+`sudo pacman -R lumalink`. Receptura pobiera źródła z GitHub Releases.
 
 **Ubuntu 24.04 amd64.** Zainstaluj przez
-`sudo apt install ./lumalink_0.1.0_amd64.deb`. Tak samo zainstaluj
+`sudo apt install ./lumalink_0.1.1_amd64.deb`. Tak samo zainstaluj
 nowszą wersję. Usuń przez `sudo apt remove lumalink`. Zależności ustala
 dh_shlibdeps wraz z listą bibliotek ładowanych dynamicznie i BlueZ.
 DEB i pakiet Arch dodają ikonę, wpis menu oraz polecenie `lumalink`.
@@ -49,7 +48,7 @@ aktualizacja przy zamkniętym programie w wybranym katalogu użytkownika:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-install -m755 LumaLink-0.1.0-x86_64.AppImage "$HOME/.local/bin/LumaLink.new"
+install -m755 LumaLink-0.1.1-x86_64.AppImage "$HOME/.local/bin/LumaLink.new"
 mv -f "$HOME/.local/bin/LumaLink.new" "$HOME/.local/bin/LumaLink.AppImage"
 "$HOME/.local/bin/LumaLink.AppImage"
 ```
@@ -60,7 +59,7 @@ not, uruchom z pustego katalogu z opcją `--appimage-extract` i otwórz
 usunięciu zainstalowanego pliku AppImage. Usuń też własną kopię
 rozpakowaną do inspekcji, jeśli została utworzona.
 
-**Windows x64.** Uruchom `LumaLink-0.1.0-x64.exe`. Instalator NSIS
+**Windows x64.** Uruchom `LumaLink-0.1.1-x64.exe`. Instalator NSIS
 żąda poziomu użytkownika i tworzy skrót w menu Start. Pliki oraz
 licencje znajdują się w `%LOCALAPPDATA%\Programs\LumaLink`.
 Przed aktualizacją zamknij LumaLink i uruchom nowszy instalator.
@@ -81,7 +80,7 @@ dodatkowo używa rsvg-convert i pobiera dwa narzędzia według identyfikatorów 
 
 Procedury testowe w packaging są przeznaczone dla jednorazowych maszyn
 lub kontenerów. Zmieniają wersję tylko w rozpakowanej kopii. Wersja
-`0.1.0-rc.1` to próbka utworzona z tych samych źródeł. Test obejmuje zmianę
+`0.1.1-rc.1` to próbka utworzona z tych samych źródeł. Test obejmuje zmianę
 wersji, uruchomienie obu plików wykonywalnych, odczyt not i usunięcie.
 Konfigurację testową porównuje się bajtowo lub przez SHA-256. Próba nie
 obejmuje migracji historycznego formatu ustawień. NSIS dodatkowo instaluje
