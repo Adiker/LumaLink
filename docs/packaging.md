@@ -30,13 +30,12 @@ plikach wskazuje commit, z którego zbudowano program. Okno „Licencje i kod
 **Arch Linux.** Sprawdź PKGBUILD i .SRCINFO. Do próby przed wydaniem
 umieść zweryfikowane archiwum z zadania source obok PKGBUILD.
 Uruchom `makepkg -si` jako zwykły użytkownik albo zainstaluj gotowy
-pakiet przez `sudo pacman -U ./lumalink-0.1.0-1-x86_64.pkg.tar.zst`.
+pakiet przez `sudo pacman -U ./lumalink-0.1.1-1-x86_64.pkg.tar.zst`.
 Przy aktualizacji użyj nowszego pakietu. Usuwanie przez
-`sudo pacman -R lumalink`. Receptura wskazuje przyszły zasób wydania
-w GitHub Releases. Adres zacznie działać po publikacji odpowiedniego pliku.
+`sudo pacman -R lumalink`. Receptura pobiera źródła z GitHub Releases.
 
 **Ubuntu 24.04 amd64.** Zainstaluj przez
-`sudo apt install ./lumalink_0.1.0_amd64.deb`. Tak samo zainstaluj
+`sudo apt install ./lumalink_0.1.1_amd64.deb`. Tak samo zainstaluj
 nowszą wersję. Usuń przez `sudo apt remove lumalink`. Zależności ustala
 dh_shlibdeps wraz z listą bibliotek ładowanych dynamicznie i BlueZ.
 DEB i pakiet Arch dodają ikonę, wpis menu oraz polecenie `lumalink`.
@@ -49,7 +48,7 @@ aktualizacja przy zamkniętym programie w wybranym katalogu użytkownika:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-install -m755 LumaLink-0.1.0-x86_64.AppImage "$HOME/.local/bin/LumaLink.new"
+install -m755 LumaLink-0.1.1-x86_64.AppImage "$HOME/.local/bin/LumaLink.new"
 mv -f "$HOME/.local/bin/LumaLink.new" "$HOME/.local/bin/LumaLink.AppImage"
 "$HOME/.local/bin/LumaLink.AppImage"
 ```
@@ -60,7 +59,7 @@ not, uruchom z pustego katalogu z opcją `--appimage-extract` i otwórz
 usunięciu zainstalowanego pliku AppImage. Usuń też własną kopię
 rozpakowaną do inspekcji, jeśli została utworzona.
 
-**Windows x64.** Uruchom `LumaLink-0.1.0-x64.exe`. Instalator NSIS
+**Windows x64.** Uruchom `LumaLink-0.1.1-x64.exe`. Instalator NSIS
 żąda poziomu użytkownika i tworzy skrót w menu Start. Pliki oraz
 licencje znajdują się w `%LOCALAPPDATA%\Programs\LumaLink`.
 Przed aktualizacją zamknij LumaLink i uruchom nowszy instalator.
@@ -81,10 +80,35 @@ dodatkowo używa rsvg-convert i pobiera dwa narzędzia według identyfikatorów 
 
 Procedury testowe w packaging są przeznaczone dla jednorazowych maszyn
 lub kontenerów. Zmieniają wersję tylko w rozpakowanej kopii. Wersja
-`0.1.0-rc.1` to próbka utworzona z tych samych źródeł. Test obejmuje zmianę
+`0.1.1-rc.1` to próbka utworzona z tych samych źródeł. Test obejmuje zmianę
 wersji, uruchomienie obu plików wykonywalnych, odczyt not i usunięcie.
 Konfigurację testową porównuje się bajtowo lub przez SHA-256. Próba nie
 obejmuje migracji historycznego formatu ustawień. NSIS dodatkowo instaluje
 program ponownie. Na jednorazowej maszynie Windows CI tworzy tymczasowe
 konto standardowe do próby NSIS i sprawdza diagnostykę braku aktywnego
 adaptera przez ble_probe. Weryfikacja fizycznego BLE wymaga radia i kontrolera.
+
+## Trzy warianty AUR
+
+Wybierz jeden pakiet. Wszystkie instalują polecenie `lumalink`, ikonę
+`lumalink` i plik `lumalink.desktop`. Identyfikator Wayland i klasa X11
+pozostają takie same po zmianie wariantu. Plasma używa ich do powiązania
+okna z ikoną w przełączniku Alt+Tab. Zamknij aplikację przed zmianą pakietu.
+
+| Pakiet | Instalacja | Źródło |
+|---|---|---|
+| lumalink | `yay -S lumalink` | Stabilne źródła z wydania, budowa offline po pobraniu |
+| lumalink-bin | `yay -S lumalink-bin` | Gotowy pakiet Arch z tego samego wydania, bez kompilacji Rust |
+| lumalink-git | `yay -S lumalink-git` | Bieżący main, zależności z Cargo.lock, wersja z tagu i rewizji |
+
+Warianty -git i -bin udostępniają nazwę lumalink i deklarują konflikt z nią.
+Przy zmianie zaakceptuj zastąpienie poprzedniego pakietu. Konfiguracja
+pozostaje w tym samym katalogu. Aby sprawdzić nowe commity wersji Git,
+użyj `yay -Syu --devel`.
+
+Do przygotowania stabilnych receptur uruchom `bash packaging/aur.sh PLIK KATALOG`
+osobno dla archiwum źródeł i pliku .pkg.tar.zst z wydania. Użyj różnych
+katalogów. Sprawdź SHA-256 z wydaniem i wygenerowane .SRCINFO.
+Dla wersji Git skopiuj packaging/PKGBUILD-git jako PKGBUILD, uruchom
+`makepkg`, a następnie `makepkg --printsrcinfo > .SRCINFO`. Publikuj tylko
+PKGBUILD i .SRCINFO w odpowiednim repozytorium AUR.
