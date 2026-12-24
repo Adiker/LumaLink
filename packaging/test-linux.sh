@@ -35,6 +35,10 @@ for artifact in "$@"; do
     for file in COPYING LICENSES/LED_UNION-MIT.txt THIRD_PARTY_NOTICES.md COMPONENTS.tsv ASSETS.tsv DEPENDENCIES.txt;do
         test -s "$licenses/$file"
     done
+    desktop=${licenses%/licenses/lumalink}/applications/lumalink.desktop
+    grep -Fxq Icon=lumalink "$desktop"
+    grep -Fxq StartupWMClass=lumalink "$desktop"
+    test -s "${desktop%/applications/*}/icons/hicolor/scalable/apps/lumalink.svg"
     version=$(awk -F '\t' 'NR==2 {print $2}' "$licenses/COMPONENTS.tsv")
     [[ $("$app" --version) == "LumaLink $version" ]]
     [[ -z ${previous:-} || $previous == "$version-rc.1" ]]

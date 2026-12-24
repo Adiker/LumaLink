@@ -6,3 +6,4 @@ Exec=lumalink
 Icon=lumalink
 Terminal=false
 Categories=Utility;
+StartupWMClass=lumalink

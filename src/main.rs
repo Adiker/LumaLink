@@ -43,6 +43,9 @@ fn main() -> Result<(), slint::PlatformError> {
         .select()?;
     #[cfg(feature = "budget")]
     let backend_us = start.elapsed().as_micros();
+    // Match lumalink.desktop before winit creates the Wayland or X11 window.
+    #[cfg(target_os = "linux")]
+    slint::set_xdg_app_id(env!("CARGO_PKG_NAME"))?;
     let ui = MainWindow::new()?;
     ui.set_renderer(
         if cfg!(feature = "femtovg") {
