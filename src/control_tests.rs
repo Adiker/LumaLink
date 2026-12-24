@@ -35,6 +35,7 @@ impl Backend for Lamp {
             services: Default::default(),
             service_data: Default::default(),
             manufacturer_data: Default::default(),
+            rssi: None,
         };
         let early = c.clone();
         c.local_name = Some("MELK-OA21 A1".into());
@@ -300,9 +301,22 @@ fn slint_callbacks_drive_the_simulated_controller() {
                 5 if ui.get_status() == "Sent brightness 25%." => ui.invoke_power(false),
                 6 if ui.get_status().contains("power off") => ui.invoke_stop(),
                 8 if ui.get_ready() => {
+                    assert!(ui.get_history().is_empty());
+                    ui.set_page(1);
+                }
+                9 if !ui.get_history().is_empty() => {
                     assert!(ui.get_history().contains("Wysłano RGB"));
                     assert!(!ui.get_history().contains("Półka"));
                     assert!(!ui.get_history().contains("device-1"));
+                    assert_eq!(ui.get_gatt_mode(), "WithoutResponse");
+                    let report =
+                        panel::diagnostic_report(&ui, &["Wysłano RGB · 255 / 112 / 32.".into()]);
+                    assert!(report.contains("# LumaLink Diagnostic Report"));
+                    assert!(report.contains("FFF0 / FFF3 · ready (WithoutResponse)"));
+                    assert!(report.contains("fff0 / MELK"));
+                    assert!(!report.contains("Półka"));
+                    assert!(!report.contains("device-1"));
+                    ui.set_page(0);
                     ui.set_theme_index(3);
                     ui.invoke_change_theme(3);
                     slint::quit_event_loop().unwrap();
@@ -360,7 +374,7 @@ fn slint_callbacks_drive_the_simulated_controller() {
         loaded.devices[0].binding.as_ref().unwrap().peripheral,
         "device-1"
     );
-    assert_eq!(step.get(), 9, "{}", ui.get_status());
+    assert_eq!(step.get(), 10, "{}", ui.get_status());
     verify(&trace);
 }
 
@@ -670,5 +684,362 @@ fn check_group_window() {
     writer.finish().unwrap();
     assert_eq!(loaded.groups.len(), 1);
     assert_eq!(loaded.groups[0].members().len(), 2);
+}
+
+struct BusyBackend {
+    trace: Trace,
+    busy_on_normal: std::sync::atomic::AtomicBool,
+    lost_noted: std::sync::atomic::AtomicBool,
+    selected_adapter: Arc<Mutex<Option<String>>>,
+}
+
+impl Backend for BusyBackend {
+    type Device = MockLink;
+    async fn search(&mut self, cancel: impl Future<Output = ()>) -> Result<Vec<Candidate>> {
+        let c = Candidate {
+            binding: Binding {
+                adapter: "hci0".into(),
+                peripheral: "device-1".into(),
+            },
+            local_name: Some("MELK-OA21 A1".into()),
+            system_name: None,
+            source: Observation::Advertisement,
+            services: Default::default(),
+            service_data: Default::default(),
+            manufacturer_data: Default::default(),
+            rssi: Some(-68),
+        };
+        let mut scanner = MockScanner::new(self.trace.clone(), [(Duration::ZERO, Ok(c))]);
+        scan::collect(&mut scanner, cancel).await
+    }
+    async fn prepare(&self, c: &Candidate) -> Result<(MockLink, impl Future<Output = ()>)> {
+        self.prepare_with_reset(c, false).await
+    }
+    async fn prepare_with_reset(
+        &self,
+        c: &Candidate,
+        force: bool,
+    ) -> Result<(MockLink, impl Future<Output = ()>)> {
+        if !force
+            && self
+                .busy_on_normal
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(lumalink::model::OperationError::Busy);
+        }
+        let gatt = Service {
+            uuid: SERVICE,
+            characteristics: vec![Characteristic {
+                uuid: WRITE_CHAR,
+                notify: false,
+                write: false,
+                write_without_response: true,
+            }],
+        };
+        let steps = [Phase::Connect, Phase::Discover, Phase::Disconnect]
+            .into_iter()
+            .map(|p| Step(p, Duration::ZERO, Ok(())));
+        Ok((
+            MockLink::new(self.trace.clone(), c.binding.clone(), vec![gatt], steps),
+            pending(),
+        ))
+    }
+    fn note_lost(&self, _: &Binding) {
+        self.lost_noted
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    async fn adapters(&self) -> Result<Vec<lumalink::transport::ble::AdapterInfo>> {
+        Ok(vec![
+            lumalink::transport::ble::AdapterInfo {
+                id: "hci0".into(),
+                label: "hci0 · Built-in".into(),
+            },
+            lumalink::transport::ble::AdapterInfo {
+                id: "hci1".into(),
+                label: "hci1 · CSR8510".into(),
+            },
+        ])
+    }
+    fn set_adapter(&mut self, id: Option<String>) {
+        *self.selected_adapter.lock().unwrap() = id;
+    }
+}
+
+#[tokio::test]
+async fn busy_link_offers_explicit_force_reconnect_and_rssi_and_adapters_work() {
+    let trace = Trace::new();
+    let selected_adapter = Arc::new(Mutex::new(None));
+    let backend = BusyBackend {
+        trace: trace.clone(),
+        busy_on_normal: std::sync::atomic::AtomicBool::new(true),
+        lost_noted: std::sync::atomic::AtomicBool::new(false),
+        selected_adapter: selected_adapter.clone(),
+    };
+    let (tx, rx) = mpsc::channel(16);
+    let (vtx, mut vrx) = mpsc::unbounded_channel();
+    let task = tokio::spawn(run(backend, rx, move |v| {
+        let _ = vtx.send(v);
+    }));
+    let mut log = Vec::new();
+    let mut wait = async |cond: fn(&View) -> bool| {
+        while let Some(v) = vrx.recv().await {
+            let done = cond(&v);
+            log.push(v);
+            if done {
+                return;
+            }
+        }
+        panic!("view channel closed before condition matched");
+    };
+
+    tx.send(Request::SetAdapter(Some("hci1".into())))
+        .await
+        .unwrap();
+    tx.send(Request::Scan).await.unwrap();
+    wait(|v| v.state == State::Idle && !v.devices.is_empty()).await;
+
+    let id = config::fresh_id();
+    tx.send(Request::Connect(0, id)).await.unwrap();
+    wait(|v| v.state == State::Idle && v.busy_reset).await;
+
+    tx.send(Request::ForceConnect(0, id)).await.unwrap();
+    wait(|v| v.state == State::Ready).await;
+
+    tx.send(Request::Stop).await.unwrap();
+    wait(|v| v.state == State::Idle).await;
+
+    tx.send(Request::RefreshAdapters).await.unwrap();
+    wait(|v| v.adapters.as_ref().is_some_and(|a| a.len() == 2)).await;
+
+    drop(tx);
+    task.await.unwrap();
+
+    assert_eq!(*selected_adapter.lock().unwrap(), Some("hci1".into()));
+    let scan_view = log.iter().find(|v| !v.devices.is_empty()).unwrap();
+    assert!(control::label(&scan_view.devices[0]).contains("-68 dBm"));
+    assert!(log.iter().any(|v| v.busy_reset));
+    assert!(log.iter().any(|v| v.state == State::Ready));
+    assert!(
+        log.iter()
+            .any(|v| v.adapters.as_ref().is_some_and(|a| a.len() == 2))
+    );
+    // ForceConnect must never send speculative light writes on connect.
+    assert!(
+        !trace
+            .snapshot()
+            .iter()
+            .any(|r| matches!(r.action, Action::Write(..)))
+    );
+}
+
+#[test]
+fn adapter_preference_persists_in_v5_config_and_validates() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let (mut store, mut cfg) = config::Store::open(path.clone()).unwrap();
+    cfg.settings.adapter = Some("AA:BB:CC:DD:EE:FF".into());
+    store.save(&cfg).unwrap();
+    let (_, loaded) = config::Store::open(path).unwrap();
+    assert_eq!(
+        loaded.settings.adapter.as_deref(),
+        Some("AA:BB:CC:DD:EE:FF")
+    );
+
+    cfg.settings.adapter = Some("   ".into());
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn forget_saved_device_cleans_groups_scenes_and_persists() {
+    use lumalink::model::{EndpointId, Group, GroupId, Look, Output, Scene, SceneId};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let (mut store, mut cfg) = config::Store::open(path.clone()).unwrap();
+    let c1 = groups::tests::lamp("dev-1", "MELK-OA21 A1");
+    let c2 = groups::tests::lamp("dev-2", "MELK-OA21 A1");
+    cfg.remember(&c1, "Biurko", None).unwrap();
+    let id1 = cfg.devices[0].id();
+    cfg.remember(&c2, "Półka", None).unwrap();
+    let id2 = cfg.devices[1].id();
+    cfg.groups.push(Group::new(
+        GroupId(std::num::NonZeroU128::new(1).unwrap()),
+        "Pokój".into(),
+        vec![
+            EndpointId {
+                device: id1,
+                output: Output::Main,
+            },
+            EndpointId {
+                device: id2,
+                output: Output::Main,
+            },
+        ],
+    ));
+    cfg.scenes.push(
+        Scene::new(
+            SceneId(std::num::NonZeroU128::new(2).unwrap()),
+            "Wieczór".into(),
+            vec![(
+                EndpointId {
+                    device: id1,
+                    output: Output::Main,
+                },
+                Look {
+                    power: Some(true),
+                    ..Default::default()
+                },
+            )],
+        )
+        .unwrap(),
+    );
+    assert_eq!(cfg.device_usage(id1), (1, 1));
+    assert_eq!(cfg.device_usage(id2), (1, 0));
+
+    cfg.forget(id1).unwrap();
+    assert_eq!(cfg.devices.len(), 1);
+    assert_eq!(cfg.groups.len(), 1);
+    assert_eq!(cfg.groups[0].members().len(), 1);
+    assert!(cfg.scenes.is_empty());
+    store.save(&cfg).unwrap();
+
+    cfg.forget(id2).unwrap();
+    assert!(cfg.devices.is_empty());
+    assert!(cfg.groups.is_empty());
+    assert_eq!(cfg.settings.selected, None);
+    store.save(&cfg).unwrap();
+    let (_, loaded) = config::Store::open(path).unwrap();
+    assert!(loaded.devices.is_empty());
+}
+
+#[test]
+fn recent_colors_and_live_control_persist_in_v5_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let (mut store, mut cfg) = config::Store::open(path.clone()).unwrap();
+    cfg.settings.live_control = true;
+    for i in 0u8..8 {
+        assert!(cfg.push_recent_color(Rgb {
+            red: i * 20,
+            green: 10,
+            blue: 200,
+        }));
+    }
+    assert_eq!(cfg.settings.recent_colors.len(), 6);
+    assert_eq!(cfg.settings.recent_colors[0].red, 140);
+    // Pushing the same top color again is a no-op.
+    assert!(!cfg.push_recent_color(cfg.settings.recent_colors[0]));
+    store.save(&cfg).unwrap();
+    let (_, loaded) = config::Store::open(path).unwrap();
+    assert!(loaded.settings.live_control);
+    assert_eq!(loaded.settings.recent_colors, cfg.settings.recent_colors);
+}
+
+struct StreamBackend {
+    trace: Trace,
+    located_targets: Arc<Mutex<Vec<Binding>>>,
+}
+
+impl Backend for StreamBackend {
+    type Device = MockLink;
+    async fn search(&mut self, cancel: impl Future<Output = ()>) -> Result<Vec<Candidate>> {
+        self.search_stream(cancel, &mut |_| {}).await
+    }
+    async fn search_stream(
+        &mut self,
+        cancel: impl Future<Output = ()>,
+        on_found: &mut (dyn FnMut(Vec<Candidate>) + Send),
+    ) -> Result<Vec<Candidate>> {
+        let c = groups::tests::lamp("dev-stream", "MELK-OA21 A1");
+        on_found(vec![c.clone()]);
+        let mut scanner = MockScanner::new(self.trace.clone(), [(Duration::ZERO, Ok(c))]);
+        scan::collect(&mut scanner, cancel).await
+    }
+    async fn locate_targets(&self, targets: &[Binding]) -> Result<Vec<Candidate>> {
+        *self.located_targets.lock().unwrap() = targets.to_vec();
+        Ok(vec![groups::tests::lamp("dev-stream", "MELK-OA21 A1")])
+    }
+    async fn prepare(&self, c: &Candidate) -> Result<(MockLink, impl Future<Output = ()>)> {
+        let gatt = Service {
+            uuid: SERVICE,
+            characteristics: vec![Characteristic {
+                uuid: WRITE_CHAR,
+                notify: false,
+                write: false,
+                write_without_response: true,
+            }],
+        };
+        let steps = [Phase::Connect, Phase::Discover, Phase::Disconnect]
+            .into_iter()
+            .map(|p| Step(p, Duration::ZERO, Ok(())));
+        Ok((
+            MockLink::new(self.trace.clone(), c.binding.clone(), vec![gatt], steps),
+            pending(),
+        ))
+    }
+}
+
+#[tokio::test]
+async fn streaming_scan_and_connect_saved_early_exit_work() {
+    let trace = Trace::new();
+    let located = Arc::new(Mutex::new(Vec::new()));
+    let backend = StreamBackend {
+        trace: trace.clone(),
+        located_targets: located.clone(),
+    };
+    let (tx, rx) = mpsc::channel(16);
+    let (vtx, mut vrx) = mpsc::unbounded_channel();
+    let task = tokio::spawn(run(backend, rx, move |v| {
+        let _ = vtx.send(v);
+    }));
+    let mut log = Vec::new();
+    let mut wait = async |cond: fn(&View) -> bool| {
+        while let Some(v) = vrx.recv().await {
+            let done = cond(&v);
+            log.push(v);
+            if done {
+                return;
+            }
+        }
+        panic!("view channel closed");
+    };
+
+    tx.send(Request::Scan).await.unwrap();
+    wait(|v| v.state == State::Idle && !v.devices.is_empty()).await;
+
+    let id = config::fresh_id();
+    let binding = Binding {
+        adapter: "radio".into(),
+        peripheral: "dev-stream".into(),
+    };
+    let target = groups::Target {
+        id,
+        candidate: None,
+        profile: lumalink::protocol::fff0::profile("MELK-OA21 A1"),
+        label: "Biurko · dev-stream".into(),
+    };
+    tx.send(Request::ConnectSaved(Box::new((target, binding.clone()))))
+        .await
+        .unwrap();
+    wait(|v| v.state == State::Ready).await;
+    tx.send(Request::Stop).await.unwrap();
+    wait(|v| v.state == State::Idle).await;
+    drop(tx);
+    task.await.unwrap();
+
+    assert!(
+        log.iter()
+            .any(|v| v.state == State::Scanning && !v.devices.is_empty())
+    );
+    assert!(log.iter().any(|v| {
+        v.state == State::Ready
+            && v.gatt_mode == Some(lumalink::model::gatt::WriteMode::WithoutResponse)
+    }));
+    assert_eq!(*located.lock().unwrap(), vec![binding]);
+    assert!(
+        !trace
+            .snapshot()
+            .iter()
+            .any(|r| matches!(r.action, Action::Write(..)))
+    );
 }
 mod local_scenes;

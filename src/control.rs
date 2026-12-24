@@ -13,10 +13,13 @@ use lumalink::{
     protocol::fff0,
     transport::{
         api::{Link, Result},
-        ble::{BleAdapter, BleLink},
+        ble::{AdapterInfo, BleAdapter, BleLink},
     },
 };
-use std::sync::Arc;
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+};
 use tokio::{
     sync::mpsc::Receiver,
     time::{Duration, Instant, timeout},
@@ -27,8 +30,12 @@ pub enum Request {
     Apply(Vec<crate::scenes::Play>),
     Cancel(Vec<crate::scenes::Play>),
     ConnectMany(Vec<Target>),
+    ConnectSaved(Box<(Target, lumalink::model::Binding)>),
     Fanout(Vec<DeviceId>, Command),
     Connect(usize, DeviceId),
+    ForceConnect(usize, DeviceId),
+    SetAdapter(Option<String>),
+    RefreshAdapters,
     Stop,
     Send(Command),
 }
@@ -56,46 +63,172 @@ pub struct View {
     pub reports: Vec<Report>,
     pub message: String,
     pub devices: Arc<Vec<Candidate>>,
+    pub busy_reset: bool,
+    pub adapters: Option<Vec<AdapterInfo>>,
+    pub gatt_mode: Option<lumalink::model::gatt::WriteMode>,
 }
 
 pub trait Backend {
     async fn locate(&self) -> Result<Vec<Candidate>> {
         Err(Error::NeedsRebinding)
     }
+    async fn locate_targets(
+        &self,
+        _targets: &[lumalink::model::Binding],
+    ) -> Result<Vec<Candidate>> {
+        self.locate().await
+    }
     type Device: Link + Send + 'static;
     async fn search(&mut self, cancel: impl Future<Output = ()>) -> Result<Vec<Candidate>>;
+    async fn search_stream(
+        &mut self,
+        cancel: impl Future<Output = ()>,
+        _on_found: &mut (dyn FnMut(Vec<Candidate>) + Send),
+    ) -> Result<Vec<Candidate>> {
+        self.search(cancel).await
+    }
     async fn prepare(&self, c: &Candidate) -> Result<(Self::Device, impl Future<Output = ()>)>;
+    async fn prepare_with_reset(
+        &self,
+        c: &Candidate,
+        _force: bool,
+    ) -> Result<(Self::Device, impl Future<Output = ()>)> {
+        self.prepare(c).await
+    }
+    fn note_lost(&self, _binding: &lumalink::model::Binding) {}
+    fn note_manual_stop(&self, _binding: &lumalink::model::Binding) {}
+    async fn adapters(&self) -> Result<Vec<AdapterInfo>> {
+        Ok(Vec::new())
+    }
+    fn set_adapter(&mut self, _id: Option<String>) {}
 }
 
 #[derive(Default)]
-pub struct Bluetooth(tokio::sync::OnceCell<BleAdapter>);
+pub struct Bluetooth {
+    adapter: tokio::sync::OnceCell<BleAdapter>,
+    preferred: Option<String>,
+    owned_before_loss: Mutex<HashSet<lumalink::model::Binding>>,
+}
+
+impl Bluetooth {
+    async fn prepare_inner(
+        &self,
+        c: &Candidate,
+        force: bool,
+    ) -> Result<(BleLink, impl Future<Output = ()>)> {
+        let radio = self.adapter.get().ok_or(Error::AdapterUnavailable)?;
+        let mut link = radio.link(&c.binding).await?;
+        if link.is_connected().await? {
+            let owned = self.owned_before_loss.lock().unwrap().remove(&c.binding);
+            if force || owned {
+                let _ = timeout(Duration::from_secs(5), link.disconnect()).await;
+            } else {
+                return Err(Error::Busy);
+            }
+        } else {
+            self.owned_before_loss.lock().unwrap().remove(&c.binding);
+        }
+        let lost = radio.disconnect_signal(&link).await?;
+        Ok((link, lost))
+    }
+}
 
 impl Backend for Bluetooth {
     type Device = BleLink;
     async fn search(&mut self, cancel: impl Future<Output = ()>) -> Result<Vec<Candidate>> {
+        self.search_stream(cancel, &mut |_| {}).await
+    }
+    async fn search_stream(
+        &mut self,
+        cancel: impl Future<Output = ()>,
+        on_found: &mut (dyn FnMut(Vec<Candidate>) + Send),
+    ) -> Result<Vec<Candidate>> {
         tokio::pin!(cancel);
-        self.0.take();
+        self.adapter.take();
+        let preferred = self.preferred.clone();
         let radio = tokio::select! {
             biased;
             _ = &mut cancel => return Err(Error::Interrupted),
-            r = timeout(Duration::from_secs(5), BleAdapter::open()) => r.map_err(|_|Error::Timeout(Phase::Scan))??,
+            r = timeout(Duration::from_secs(5), BleAdapter::open_preferred(preferred.as_deref())) => {
+                r.map_err(|_| Error::Timeout(Phase::Scan))??
+            }
         };
-        let found = scan::collect(&mut radio.scanner()?, cancel).await?;
-        let _ = self.0.set(radio);
+        let mut last_emit = Instant::now() - Duration::from_secs(1);
+        let mut last_count = 0usize;
+        let found = scan::collect_with(
+            &mut radio.scanner()?,
+            cancel,
+            |seen| {
+                let matched_count = seen.iter().filter(|c| fff0::identify(c).is_ok()).count();
+                if matched_count > last_count
+                    || (matched_count > 0 && last_emit.elapsed() >= Duration::from_millis(400))
+                {
+                    last_count = matched_count;
+                    last_emit = Instant::now();
+                    on_found(seen.to_vec());
+                }
+            },
+            |_| false,
+        )
+        .await?;
+        let _ = self.adapter.set(radio);
         Ok(found)
     }
     async fn locate(&self) -> Result<Vec<Candidate>> {
-        let radio = self.0.get_or_try_init(BleAdapter::open).await?;
-        scan::collect(&mut radio.scanner()?, std::future::pending()).await
+        self.locate_targets(&[]).await
+    }
+    async fn locate_targets(&self, targets: &[lumalink::model::Binding]) -> Result<Vec<Candidate>> {
+        let preferred = self.preferred.clone();
+        let radio = self
+            .adapter
+            .get_or_try_init(|| BleAdapter::open_preferred(preferred.as_deref()))
+            .await?;
+        scan::collect_with(
+            &mut radio.scanner()?,
+            std::future::pending(),
+            |_| {},
+            |seen| {
+                !targets.is_empty()
+                    && targets.iter().all(|want| {
+                        seen.iter().any(|c| {
+                            &c.binding == want
+                                && c.source == Observation::Advertisement
+                                && fff0::identify(c).is_ok()
+                        })
+                    })
+            },
+        )
+        .await
     }
     async fn prepare(&self, c: &Candidate) -> Result<(BleLink, impl Future<Output = ()>)> {
-        let radio = self.0.get().ok_or(Error::AdapterUnavailable)?;
-        let link = radio.link(&c.binding).await?;
-        if link.is_connected().await? {
-            return Err(Error::Busy);
+        self.prepare_inner(c, false).await
+    }
+    async fn prepare_with_reset(
+        &self,
+        c: &Candidate,
+        force: bool,
+    ) -> Result<(BleLink, impl Future<Output = ()>)> {
+        self.prepare_inner(c, force).await
+    }
+    fn note_lost(&self, binding: &lumalink::model::Binding) {
+        self.owned_before_loss
+            .lock()
+            .unwrap()
+            .insert(binding.clone());
+    }
+    fn note_manual_stop(&self, binding: &lumalink::model::Binding) {
+        self.owned_before_loss.lock().unwrap().remove(binding);
+    }
+    async fn adapters(&self) -> Result<Vec<AdapterInfo>> {
+        timeout(Duration::from_secs(5), BleAdapter::list())
+            .await
+            .map_err(|_| Error::Timeout(Phase::Scan))?
+    }
+    fn set_adapter(&mut self, id: Option<String>) {
+        if self.preferred != id {
+            self.preferred = id;
+            self.adapter.take();
         }
-        let lost = radio.disconnect_signal(&link).await?;
-        Ok((link, lost))
     }
 }
 
@@ -154,17 +287,58 @@ pub fn label(c: &Candidate) -> String {
         ""
     };
     let id = &c.binding.peripheral;
-    format!("{name} · {id}{source}")
+    match c.rssi {
+        Some(rssi) => format!("{name} · {id} · {rssi} dBm{source}"),
+        None => format!("{name} · {id}{source}"),
+    }
 }
 
-pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show: impl FnMut(View)) {
+fn sort_fff0(found: Vec<Candidate>) -> Vec<Candidate> {
+    let mut devices: Vec<_> = found
+        .into_iter()
+        .filter(|c| fff0::identify(c).is_ok())
+        .collect();
+    devices.sort_by_cached_key(|c| (c.source == Observation::SystemCache, label(c)));
+    devices
+}
+
+pub async fn run(
+    mut backend: impl Backend,
+    mut rx: Receiver<Request>,
+    mut show: impl FnMut(View) + Send,
+) {
     let mut stopped = std::collections::HashSet::new();
     let mut candidates = Arc::new(Vec::new());
-    while let Some(request) = rx.recv().await {
+    let mut pending_next: Option<Request> = None;
+    loop {
+        let request = match pending_next.take() {
+            Some(req) => req,
+            None => match rx.recv().await {
+                Some(req) => req,
+                None => break,
+            },
+        };
         if rx.is_closed() {
             break;
         }
+        let mut busy_reset = false;
+        let mut adapters = None;
         let message = match request {
+            Request::SetAdapter(id) => {
+                backend.set_adapter(id);
+                continue;
+            }
+            Request::RefreshAdapters => match backend.adapters().await {
+                Ok(list) => {
+                    adapters = Some(list);
+                    crate::i18n::text(
+                        "Odświeżono listę adapterów Bluetooth.",
+                        "Refreshed Bluetooth adapter list.",
+                    )
+                    .into()
+                }
+                Err(e) => explain(e),
+            },
             Request::Scan => {
                 candidates = Arc::new(Vec::new());
                 show(View {
@@ -176,23 +350,52 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
                     )
                     .into(),
                     devices: candidates.clone(),
+                    busy_reset: false,
+                    adapters: None,
+                    gatt_mode: None,
                 });
-                match backend
-                    .search(async {
-                        rx.recv().await;
-                    })
-                    .await
-                {
+                let mut interrupt_req: Option<Request> = None;
+                let result = backend
+                    .search_stream(
+                        async {
+                            if let Some(req) = rx.recv().await
+                                && !matches!(req, Request::Stop)
+                            {
+                                interrupt_req = Some(req);
+                            }
+                        },
+                        &mut |partial| {
+                            let devices = sort_fff0(partial);
+                            if !devices.is_empty() {
+                                candidates = Arc::new(devices);
+                                show(View {
+                                    reports: vec![],
+                                    state: State::Scanning,
+                                    message: tr_format!(
+                                        "Szukam… znaleziono urządzeń fff0: {}.",
+                                        "Scanning… FFF0 devices found: {}.",
+                                        candidates.len()
+                                    ),
+                                    devices: candidates.clone(),
+                                    busy_reset: false,
+                                    adapters: None,
+                                    gatt_mode: None,
+                                });
+                            }
+                        },
+                    )
+                    .await;
+                if let Some(req) = interrupt_req {
+                    pending_next = Some(req);
+                    continue;
+                }
+                if result.is_ok() {
+                    adapters = backend.adapters().await.ok();
+                }
+                match result {
                     Err(e) => explain(e),
                     Ok(found) => {
-                        let mut devices: Vec<_> = found
-                            .into_iter()
-                            .filter(|c| fff0::identify(c).is_ok())
-                            .collect();
-                        devices.sort_by_cached_key(|c| {
-                            (c.source == Observation::SystemCache, label(c))
-                        });
-                        candidates = Arc::new(devices);
+                        candidates = Arc::new(sort_fff0(found));
                         if candidates.is_empty() {
                             crate::i18n::text(
                                 "Nie znaleziono urządzeń fff0. Sprawdź zasilanie i zasięg.",
@@ -209,8 +412,12 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
                     }
                 }
             }
-            Request::ConnectMany(_) | Request::Connect(..) | Request::Apply(_) => {
-                parallel::run(
+            Request::ConnectMany(_)
+            | Request::Connect(..)
+            | Request::ConnectSaved(_)
+            | Request::ForceConnect(..)
+            | Request::Apply(_) => {
+                let (msg, busy) = parallel::run(
                     &backend,
                     request,
                     &mut rx,
@@ -218,7 +425,9 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
                     candidates.clone(),
                     &mut stopped,
                 )
-                .await
+                .await;
+                busy_reset = busy;
+                msg
             }
             _ => continue,
         };
@@ -227,6 +436,9 @@ pub async fn run(mut backend: impl Backend, mut rx: Receiver<Request>, mut show:
             state: State::Idle,
             message,
             devices: candidates.clone(),
+            busy_reset,
+            adapters,
+            gatt_mode: None,
         });
     }
 }

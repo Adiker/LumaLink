@@ -19,6 +19,9 @@ fn merge(seen: &mut Vec<Candidate>, mut c: Candidate) {
     if old.source == Observation::Advertisement {
         c.source = old.source;
     }
+    if c.rssi.is_none() {
+        c.rssi = old.rssi;
+    }
     c.services.append(&mut old.services);
     old.service_data.append(&mut c.service_data);
     old.manufacturer_data.append(&mut c.manufacturer_data);
@@ -31,13 +34,28 @@ pub async fn collect(
     scanner: &mut impl Scanner,
     cancel: impl Future<Output = ()>,
 ) -> Result<Vec<Candidate>> {
+    collect_with(scanner, cancel, |_| {}, |_| false).await
+}
+
+pub async fn collect_with(
+    scanner: &mut impl Scanner,
+    cancel: impl Future<Output = ()>,
+    mut on_progress: impl FnMut(&[Candidate]),
+    stop_when: impl Fn(&[Candidate]) -> bool,
+) -> Result<Vec<Candidate>> {
     let mut seen = Vec::new();
     let mut started = false;
+    let mut early_matched = false;
     let scan = async {
         scanner.start().await?;
         started = true;
         while let Some(c) = scanner.next().await? {
             merge(&mut seen, c);
+            on_progress(&seen);
+            if stop_when(&seen) {
+                early_matched = true;
+                break;
+            }
             // A ready stream must not starve cancellation or the scan deadline.
             tokio::task::yield_now().await;
         }
@@ -65,6 +83,9 @@ pub async fn collect(
         Ok(result) => result?,
         Err(_) if !started => return Err(expired),
         Err(_) => (),
+    }
+    if early_matched {
+        return Ok(seen);
     }
     let snapshot = tokio::select! {
         biased;

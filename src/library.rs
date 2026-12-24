@@ -8,8 +8,9 @@ use crate::{
 };
 pub use local::bind_scenes;
 use lumalink::{
-    model::{Candidate, DeviceId},
+    model::{Candidate, DeviceId, Rgb},
     protocol::fff0,
+    transport::ble::AdapterInfo,
 };
 use slint::{ComponentHandle, ModelRc, PlatformError, SharedString};
 use std::{
@@ -28,6 +29,7 @@ pub struct Library {
     selection: groups::Selection,
     reports: Vec<control::Report>,
     scan: Arc<Vec<Candidate>>,
+    adapters: Vec<AdapterInfo>,
     tx: mpsc::Sender<Job>,
 }
 
@@ -41,6 +43,106 @@ fn model(strings: impl Iterator<Item = String>) -> ModelRc<SharedString> {
 }
 
 impl Library {
+    pub fn preferred_adapter(&self) -> Option<String> {
+        self.data.settings.adapter.clone()
+    }
+
+    pub fn remember_recent_color(&mut self, ui: &MainWindow, rgb: Rgb) {
+        let changed = self.data.push_recent_color(rgb);
+        self.render_recent(ui);
+        if changed && !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
+    fn render_recent(&self, ui: &MainWindow) {
+        let colors: Vec<_> = self
+            .data
+            .settings
+            .recent_colors
+            .iter()
+            .map(|c| slint::Color::from_rgb_u8(c.red, c.green, c.blue))
+            .collect();
+        ui.set_recent(ModelRc::from(colors.as_slice()));
+    }
+
+    pub fn saved_target(
+        &self,
+        ui: &MainWindow,
+    ) -> Option<(groups::Target, lumalink::model::Binding)> {
+        let idx = usize::try_from(ui.get_saved_index()).ok()?;
+        let record = self.data.devices.get(idx)?;
+        let binding = record.binding.clone()?;
+        let profile = record
+            .last_ble_name
+            .as_deref()
+            .and_then(fff0::profile)
+            .filter(|p| {
+                record
+                    .profile_hint
+                    .as_ref()
+                    .is_none_or(|hint| *hint == p.key)
+            })?;
+        Some((
+            groups::Target {
+                id: record.id(),
+                candidate: None,
+                profile: Some(profile),
+                label: format!("{} · {}", record.alias, binding.peripheral),
+            },
+            binding,
+        ))
+    }
+
+    pub fn set_adapters(&mut self, ui: &MainWindow, adapters: Vec<AdapterInfo>) {
+        self.adapters = adapters;
+        self.render_adapters(ui);
+    }
+
+    pub fn choose_adapter(&mut self, ui: &MainWindow, index: i32) -> Option<String> {
+        let next = if index <= 0 {
+            None
+        } else {
+            self.adapters
+                .get((index - 1) as usize)
+                .map(|a| a.id.clone())
+                .or_else(|| self.data.settings.adapter.clone())
+        };
+        if !ui.get_read_only() && self.data.settings.adapter != next {
+            self.data.settings.adapter = next.clone();
+            self.save(ui);
+        } else {
+            self.data.settings.adapter = next.clone();
+        }
+        self.render_adapters(ui);
+        next
+    }
+
+    fn render_adapters(&self, ui: &MainWindow) {
+        let mut labels = vec![
+            crate::i18n::text(
+                "Automatyczny (pierwszy aktywny)",
+                "Automatic (first powered)",
+            )
+            .to_string(),
+        ];
+        let mut selected_idx = 0i32;
+        for (i, adapter) in self.adapters.iter().enumerate() {
+            labels.push(adapter.label.clone());
+            if self.data.settings.adapter.as_deref() == Some(adapter.id.as_str()) {
+                selected_idx = (i + 1) as i32;
+            }
+        }
+        if selected_idx == 0
+            && let Some(saved) = &self.data.settings.adapter
+        {
+            selected_idx = labels.len() as i32;
+            labels.push(tr_format!("{saved} · niedostępny", "{saved} · unavailable"));
+        }
+        ui.set_adapters(model(labels.into_iter()));
+        ui.set_adapter_index(selected_idx);
+    }
+
     pub fn render_playback(&mut self, ui: &MainWindow) {
         self.editor.results(ui, &self.data);
     }
@@ -304,11 +406,22 @@ impl Library {
                 .iter()
                 .position(|c| d.binding.as_ref() == Some(&c.binding))
         });
+        let bound = record.is_some_and(|d| {
+            d.binding.is_some() && d.last_ble_name.as_deref().and_then(fff0::profile).is_some()
+        });
+        ui.set_saved_bound(bound);
+        ui.set_deleting_device(false);
+        ui.set_delete_warning(SharedString::default());
         ui.set_matched(matched.is_some());
         ui.set_chosen(record.is_none() || matched.is_some());
         ui.set_selection(matched.unwrap_or(0) as i32);
         if ui.get_chosen() {
             self.set_profile(ui, matched.unwrap_or(0));
+        } else if bound {
+            let p = record
+                .and_then(|d| d.last_ble_name.as_deref())
+                .and_then(fff0::profile);
+            crate::panel::profile(ui, p.as_ref());
         } else {
             crate::panel::profile(ui, None);
         }
@@ -412,6 +525,7 @@ pub fn start(
         .map_err(|e| PlatformError::Other(e.to_string()))?;
     data.settings.language.apply(ui);
     ui.set_theme_index(data.settings.theme as i32);
+    ui.set_live_control(data.settings.live_control);
     let mut library = Library {
         editor: Default::default(),
         rows: vec![],
@@ -419,8 +533,11 @@ pub fn start(
         selection: Default::default(),
         data,
         scan: Arc::default(),
+        adapters: vec![],
         tx: tx.clone(),
     };
+    library.render_recent(ui);
+    library.render_adapters(ui);
     library.editor.load(ui, &library.data, 0);
     library.refresh(ui);
     library.rebuild(ui);
@@ -508,6 +625,7 @@ pub fn start(
         let language = crate::i18n::Language::from_index(index);
         language.apply(&ui);
         crate::panel::document_labels(&ui);
+        lib.render_adapters(&ui);
         lib.device_labels(&ui);
         // Keep the current selection, draft, effect filter and active sessions intact.
         let translated_rows = groups::roster(&lib.data, &lib.scan);
@@ -538,6 +656,62 @@ pub fn start(
             _ => Theme::System,
         };
         lib.save(&ui);
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_toggle_live(move |enabled| {
+        let ui = weak.unwrap();
+        let mut lib = shared.lock().unwrap();
+        lib.data.settings.live_control = enabled;
+        if !ui.get_read_only() {
+            lib.save(&ui);
+        }
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_forget_saved(move || {
+        let ui = weak.unwrap();
+        if ui.get_read_only() || !ui.get_idle() {
+            return;
+        }
+        let mut lib = shared.lock().unwrap();
+        let Ok(idx) = usize::try_from(ui.get_saved_index()) else {
+            return;
+        };
+        let Some(record) = lib.data.devices.get(idx) else {
+            return;
+        };
+        let id = record.id();
+        if !ui.get_deleting_device() {
+            let (g, s) = lib.data.device_usage(id);
+            let warn = if g == 0 && s == 0 {
+                crate::i18n::text(
+                    "Usunąć wybrane zapisane urządzenie?",
+                    "Delete the selected saved device?",
+                )
+                .to_string()
+            } else {
+                tr_format!(
+                    "Usunąć urządzenie? Zostanie też usunięte z grup: {g} i scen: {s}.",
+                    "Delete device? It will also be removed from {g} group(s) and {s} scene(s)."
+                )
+            };
+            ui.set_delete_warning(warn.into());
+            ui.set_deleting_device(true);
+            return;
+        }
+        ui.set_deleting_device(false);
+        ui.set_delete_warning(SharedString::default());
+        match lib.data.forget(id) {
+            Ok(()) => {
+                lib.refresh(&ui);
+                lib.rebuild(&ui);
+                let data = lib.data.clone();
+                lib.editor.load(&ui, &data, 0);
+                lib.save(&ui);
+            }
+            Err(e) => ui.set_notice(e.to_string().into()),
+        }
     });
     let shared = library.clone();
     let weak = ui.as_weak();

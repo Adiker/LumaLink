@@ -7,7 +7,63 @@ use lumalink::{
     },
     protocol::catalog,
 };
-use slint::{Color, ComponentHandle, Model, ModelRc, SharedString};
+use slint::{Color, ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, SharedString};
+use std::{any::Any, cell::RefCell, rc::Rc, time::Duration};
+
+/// Zero-copy view over static catalog entries. Formats each row on demand
+/// instead of allocating up to 213 `SharedString`s on every filter change.
+struct CatalogModel {
+    entries: Vec<&'static catalog::Entry>,
+    notify: ModelNotify,
+}
+
+impl CatalogModel {
+    fn model(entries: Vec<&'static catalog::Entry>) -> ModelRc<SharedString> {
+        ModelRc::new(Self {
+            entries,
+            notify: ModelNotify::default(),
+        })
+    }
+}
+
+pub fn catalog_model(
+    family: Catalog,
+    scenes: bool,
+    query: &str,
+) -> (ModelRc<SharedString>, Vec<&'static catalog::Entry>) {
+    let list = matches(family, scenes, query);
+    let model = CatalogModel::model(list.clone());
+    (model, list)
+}
+
+impl Model for CatalogModel {
+    type Data = SharedString;
+
+    fn row_count(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<Self::Data> {
+        let e = self.entries.get(row)?;
+        Some(
+            format!(
+                "{}  ·  {}  ·  #{}",
+                e.group.unwrap_or("Lotus"),
+                e.name,
+                e.key.id
+            )
+            .into(),
+        )
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
 
 fn documents() -> [(&'static str, &'static str); 13] {
     [
@@ -135,19 +191,7 @@ fn filter(ui: &MainWindow) {
     let list = family(ui)
         .map(|c| matches(c, ui.get_scenes(), &ui.get_query()))
         .unwrap_or_default();
-    let labels: Vec<SharedString> = list
-        .iter()
-        .map(|e| {
-            format!(
-                "{}  ·  {}  ·  #{}",
-                e.group.unwrap_or("Lotus"),
-                e.name,
-                e.key.id
-            )
-            .into()
-        })
-        .collect();
-    ui.set_effects(ModelRc::from(labels.as_slice()));
+    ui.set_effects(CatalogModel::model(list));
     ui.set_effect_index(0);
 }
 
@@ -176,6 +220,43 @@ pub fn document_labels(ui: &MainWindow) {
 }
 
 pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
+    let send = Rc::new(send);
+    let pending_live: Rc<RefCell<Option<Command>>> = Rc::new(RefCell::new(None));
+    let live_timer = Rc::new(slint::Timer::default());
+    let schedule_live = {
+        let weak = ui.as_weak();
+        let pending = pending_live.clone();
+        let timer = live_timer.clone();
+        let send = send.clone();
+        move |cmd: Command| {
+            let Some(ui) = weak.upgrade() else { return };
+            if !ui.get_live_control() || !ui.get_live() {
+                return;
+            }
+            *pending.borrow_mut() = Some(cmd);
+            if !timer.running() {
+                let weak_fire = weak.clone();
+                let pending_fire = pending.clone();
+                let send_fire = send.clone();
+                timer.start(
+                    slint::TimerMode::SingleShot,
+                    Duration::from_millis(60),
+                    move || {
+                        let Some(ui) = weak_fire.upgrade() else {
+                            return;
+                        };
+                        if !ui.get_live_control() || !ui.get_live() {
+                            pending_fire.borrow_mut().take();
+                            return;
+                        }
+                        if let Some(cmd) = pending_fire.borrow_mut().take() {
+                            send_fire(Request::Send(cmd));
+                        }
+                    },
+                );
+            }
+        }
+    };
     ui.set_version(env!("CARGO_PKG_VERSION").into());
     let weak = ui.as_weak();
     ui.on_open_source(move || {
@@ -209,14 +290,54 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
     });
     set_color(ui, Color::from_rgb_u8(104, 80, 230), false);
     let weak = ui.as_weak();
-    ui.on_pick(move |c| set_color(&weak.unwrap(), c, false));
+    let live_pick = schedule_live.clone();
+    ui.on_pick(move |c| {
+        set_color(&weak.unwrap(), c, false);
+        live_pick(Command::Mode(Mode::Rgb(lumalink::model::Rgb {
+            red: c.red(),
+            green: c.green(),
+            blue: c.blue(),
+        })));
+    });
     let weak = ui.as_weak();
+    let live_hsv = schedule_live.clone();
     ui.on_pick_hsv(move |h, s, v| {
         let ui = weak.unwrap();
         ui.set_hue(h);
         ui.set_sat(s);
         ui.set_val(v);
-        set_color(&ui, Color::from_hsva(h, s, v, 1.), true);
+        let c = Color::from_hsva(h, s, v, 1.);
+        set_color(&ui, c, true);
+        live_hsv(Command::Mode(Mode::Rgb(lumalink::model::Rgb {
+            red: c.red(),
+            green: c.green(),
+            blue: c.blue(),
+        })));
+    });
+    let live_bright = schedule_live.clone();
+    ui.on_live_brightness(move |value| {
+        if let Ok(p) = Percent::try_from(value) {
+            live_bright(Command::Brightness(p));
+        }
+    });
+    let weak = ui.as_weak();
+    let live_adj = schedule_live;
+    ui.on_live_adjust(move |action, value| {
+        let ui = weak.unwrap();
+        let Ok(p) = Percent::try_from(value) else {
+            return;
+        };
+        let cmd = match action {
+            crate::Adjustment::White if ui.get_can_white() => Some(Command::Mode(Mode::White(p))),
+            crate::Adjustment::Ct if ui.get_can_ct() => {
+                Some(Command::Mode(Mode::Ct(WhiteMix { warm: p })))
+            }
+            crate::Adjustment::Speed if ui.get_can_speed() => Some(Command::Speed(p)),
+            _ => None,
+        };
+        if let Some(cmd) = cmd {
+            live_adj(cmd);
+        }
     });
     let weak = ui.as_weak();
     ui.on_valid_hex(|value| parse_hex(&value).is_some());
@@ -272,12 +393,146 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
     });
 }
 
+#[allow(dead_code)]
 pub fn recent(ui: &MainWindow, c: Color) {
     let list: Vec<_> = std::iter::once(c)
         .chain(ui.get_recent().iter().filter(|old| *old != c))
         .take(6)
         .collect();
     ui.set_recent(ModelRc::from(list.as_slice()));
+}
+
+pub enum ReportExport {
+    Clipboard,
+    SavedFile(std::path::PathBuf),
+}
+
+/// Build an anonymized Markdown diagnostic report suitable for F6/hardware bug reports.
+/// Never includes device aliases, Bluetooth addresses, or peripheral identifiers.
+pub fn diagnostic_report(ui: &MainWindow, events: &[String]) -> String {
+    let size = ui.window().size();
+    let scale = (ui.window().scale_factor() * 100.0).round() as i32;
+    let family = ui.get_family();
+    let profile = if ui.get_multi() && ui.get_target_count() > 0 && family.is_empty() {
+        "fff0 / mixed".to_string()
+    } else if family.is_empty() {
+        "none".to_string()
+    } else {
+        format!("fff0 / {family}")
+    };
+    let mut caps = vec!["RGB", "Brightness"];
+    if ui.get_can_white() {
+        caps.push("W");
+    }
+    if ui.get_can_ct() {
+        caps.push("CT");
+    }
+    if ui.get_can_mic() {
+        caps.push("Microphone");
+    }
+    if ui.get_can_scene() {
+        caps.push("Built-in scenes");
+    }
+    let gatt_mode = ui.get_gatt_mode();
+    let gatt = if ui.get_ready() {
+        if gatt_mode.is_empty() {
+            "FFF0 / FFF3 · ready".to_string()
+        } else {
+            format!("FFF0 / FFF3 · ready ({gatt_mode})")
+        }
+    } else if ui.get_idle() || ui.get_scanning() {
+        "no session".to_string()
+    } else if ui.get_closing() {
+        "closing".to_string()
+    } else {
+        "connecting and verifying".to_string()
+    };
+    let mut out = format!(
+        "# LumaLink Diagnostic Report\n\
+         - Version: {}\n\
+         - Source: {}\n\
+         - OS / Arch: {} / {}\n\
+         - Renderer: {}\n\
+         - Window: {}x{} px @ {}%\n\
+         - Profile: {profile}\n\
+         - Capabilities: {}\n\
+         - GATT: {gatt}\n\
+         - Recent events (newest first, redacted):\n",
+        env!("CARGO_PKG_VERSION"),
+        env!("LUMALINK_SOURCE"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        ui.get_renderer(),
+        size.width,
+        size.height,
+        scale,
+        caps.join(", "),
+    );
+    if events.is_empty() {
+        out.push_str("  - (none)\n");
+    } else {
+        for line in events.iter().rev().take(32) {
+            out.push_str("  - ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn try_clipboard_cmd(program: &str, args: &[&str], text: &str) -> bool {
+    use std::{
+        io::Write,
+        process::{Command as Process, Stdio},
+    };
+    let Ok(mut child) = Process::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take()
+        && stdin.write_all(text.as_bytes()).is_err()
+    {
+        return false;
+    }
+    child.wait().is_ok_and(|s| s.success())
+}
+
+pub fn export_report(report: &str) -> std::io::Result<ReportExport> {
+    #[cfg(windows)]
+    {
+        if try_clipboard_cmd("clip.exe", &[], report) {
+            return Ok(ReportExport::Clipboard);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let candidates: &[(&str, &[&str])] = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            &[
+                ("wl-copy", &[]),
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+            ]
+        } else {
+            &[
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+                ("wl-copy", &[]),
+            ]
+        };
+        for &(prog, args) in candidates {
+            if try_clipboard_cmd(prog, args, report) {
+                return Ok(ReportExport::Clipboard);
+            }
+        }
+    }
+    let path = std::env::temp_dir().join("lumalink-diagnostics.md");
+    std::fs::write(&path, report)?;
+    Ok(ReportExport::SavedFile(path))
 }
 
 #[cfg(test)]

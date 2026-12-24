@@ -13,7 +13,7 @@ mod scenes;
 use control::{Request, State, View};
 use lumalink::model::{Command, Mode, Percent, Rgb};
 use serde_json as _;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
@@ -114,6 +114,9 @@ fn run_window(
 ) -> Result<(), slint::PlatformError> {
     let (tx, rx) = mpsc::channel(128);
     let (library, writer) = library::start(ui, path)?;
+    if let Some(adapter) = library.lock().unwrap().preferred_adapter() {
+        let _ = tx.try_send(Request::SetAdapter(Some(adapter)));
+    }
     bind(ui, &tx, library.clone());
     let handle = ui.as_weak();
     let mut builder = tokio::runtime::Builder::new_current_thread();
@@ -129,10 +132,42 @@ fn run_window(
     if std::env::args_os().nth(1).as_deref() == Some("--budget".as_ref()) {
         budget::listen(ui, runtime.handle().clone(), tx.downgrade());
     }
+    let history = Arc::new(Mutex::new(std::collections::VecDeque::new()));
+    let weak = ui.as_weak();
+    let log = history.clone();
+    ui.on_sync_history(move || {
+        if let Some(ui) = weak.upgrade() {
+            sync_history(&ui, &log);
+        }
+    });
+    let weak = ui.as_weak();
+    let log = history.clone();
+    ui.on_copy_diagnostics(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let events: Vec<String> = log.lock().unwrap().iter().cloned().collect();
+        let report = panel::diagnostic_report(&ui, &events);
+        let msg = match panel::export_report(&report) {
+            Ok(panel::ReportExport::Clipboard) => crate::i18n::text(
+                "Skopiowano zanonimizowany raport diagnostyczny do schowka.",
+                "Copied anonymized diagnostic report to clipboard.",
+            )
+            .to_string(),
+            Ok(panel::ReportExport::SavedFile(path)) => tr_format!(
+                "Zapisano raport diagnostyczny: {}",
+                "Saved diagnostic report: {}",
+                path.display()
+            ),
+            Err(e) => tr_format!(
+                "Nie udało się wyeksportować raportu: {e}",
+                "Failed to export diagnostic report: {e}"
+            ),
+        };
+        ui.set_notice(msg.into());
+    });
     let worker = std::thread::Builder::new()
         .name("lumalink-ble".into())
         .spawn(move || {
-            runtime.block_on(control::run(backend, rx, updates(handle, library)));
+            runtime.block_on(control::run(backend, rx, updates(handle, library, history)));
         })
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
     let result = slint::run_event_loop();
@@ -155,7 +190,7 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
         let (Some(tx), Some(ui)) = (sender.upgrade(), weak.upgrade()) else {
             return;
         };
-        let transition = !matches!(request, Request::Send(_));
+        let transition = !matches!(request, Request::Send(_) | Request::SetAdapter(_));
         let request = match request {
             Request::Send(command) if ui.get_multi() => {
                 let ids = shared.lock().unwrap().selected_ids();
@@ -172,6 +207,7 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
                 ui.set_ready(false);
                 ui.set_scanning(false);
                 ui.set_closing(true);
+                ui.set_busy_reset(false);
             }
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(_)) => ui.set_status(
@@ -202,18 +238,47 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
             .unwrap()
             .set_profile(&weak.unwrap(), i as usize)
     });
+    let shared = library.clone();
     let weak = ui.as_weak();
     ui.on_connect_device(move |i| {
-        if weak.unwrap().get_multi() {
-            let targets = library.lock().unwrap().targets();
+        let ui = weak.unwrap();
+        if ui.get_multi() {
+            let targets = shared.lock().unwrap().targets();
             if !targets.is_empty() {
                 f(Request::ConnectMany(targets));
             }
             return;
         }
+        let lib = shared.lock().unwrap();
+        if let Ok(i) = usize::try_from(i)
+            && ui.get_devices().row_count() > i
+        {
+            if let Some(id) = lib.identity(i) {
+                drop(lib);
+                f(Request::Connect(i, id));
+                return;
+            }
+            ui.set_status(
+                crate::i18n::text(
+                    "Profil nie pasuje do powiązania.",
+                    "The profile does not match the binding.",
+                )
+                .into(),
+            );
+            return;
+        }
+        if let Some((target, binding)) = lib.saved_target(&ui) {
+            drop(lib);
+            f(Request::ConnectSaved(Box::new((target, binding))));
+        }
+    });
+    let f = send.clone();
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_force_connect(move |i| {
         let Ok(i) = usize::try_from(i) else { return };
-        if let Some(id) = library.lock().unwrap().identity(i) {
-            f(Request::Connect(i, id))
+        if let Some(id) = shared.lock().unwrap().identity(i) {
+            f(Request::ForceConnect(i, id));
         } else {
             weak.unwrap().set_status(
                 crate::i18n::text(
@@ -225,17 +290,28 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
         }
     });
     let f = send.clone();
+    ui.on_refresh_adapters(move || f(Request::RefreshAdapters));
+    let f = send.clone();
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_change_adapter(move |index| {
+        let ui = weak.unwrap();
+        let next = shared.lock().unwrap().choose_adapter(&ui, index);
+        f(Request::SetAdapter(next));
+    });
+    let f = send.clone();
     ui.on_stop(move || f(Request::Stop));
     let f = send.clone();
     ui.on_power(move |on| f(Request::Send(Command::Power(on))));
     let f = send.clone();
     let weak = ui.as_weak();
+    let shared = library.clone();
     ui.on_send_rgb(move |r, g, b| {
         if let Ok(rgb) = Rgb::try_from([r, g, b]) {
-            panel::recent(
-                &weak.unwrap(),
-                slint::Color::from_rgb_u8(rgb.red, rgb.green, rgb.blue),
-            );
+            shared
+                .lock()
+                .unwrap()
+                .remember_recent_color(&weak.unwrap(), rgb);
             f(Request::Send(Command::Mode(Mode::Rgb(rgb))))
         }
     });
@@ -246,9 +322,30 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
     });
 }
 
+fn sync_history(ui: &MainWindow, history: &Mutex<std::collections::VecDeque<String>>) {
+    if ui.get_page() == 1 {
+        ui.set_history(
+            history
+                .lock()
+                .unwrap()
+                .iter()
+                .map(String::as_str)
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into(),
+        );
+    } else if !ui.get_history().is_empty() {
+        ui.set_history(slint::SharedString::default());
+    }
+}
+
 // At most one pending event-loop callback, carrying the latest complete view.
-fn updates(weak: slint::Weak<MainWindow>, library: library::Shared) -> impl FnMut(View) {
-    let history = Arc::new(Mutex::new(std::collections::VecDeque::new()));
+fn updates(
+    weak: slint::Weak<MainWindow>,
+    library: library::Shared,
+    history: Arc<Mutex<std::collections::VecDeque<String>>>,
+) -> impl FnMut(View) {
     let pending = Arc::new(Mutex::new(None));
     move |view| {
         {
@@ -266,24 +363,31 @@ fn updates(weak: slint::Weak<MainWindow>, library: library::Shared) -> impl FnMu
         let library = library.clone();
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let view = slot.lock().unwrap().take().unwrap();
-            library.lock().unwrap().scan(&ui, view.devices);
-            library.lock().unwrap().reports(&ui, view.reports);
-            library.lock().unwrap().render_playback(&ui);
+            {
+                let mut lib = library.lock().unwrap();
+                lib.scan(&ui, view.devices);
+                lib.reports(&ui, view.reports);
+                if let Some(adapters) = view.adapters {
+                    lib.set_adapters(&ui, adapters);
+                }
+                lib.render_playback(&ui);
+            }
             ui.set_idle(view.state == State::Idle);
             ui.set_scanning(view.state == State::Scanning);
             ui.set_ready(view.state == State::Ready);
             ui.set_closing(view.state == State::Closing);
-            ui.set_history(
-                history
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .map(String::as_str)
-                    .rev()
-                    .collect::<Vec<_>>()
-                    .join("\n")
-                    .into(),
+            ui.set_busy_reset(view.busy_reset);
+            ui.set_gatt_mode(
+                match view.gatt_mode {
+                    Some(lumalink::model::gatt::WriteMode::WithoutResponse) => "WithoutResponse",
+                    Some(lumalink::model::gatt::WriteMode::WithResponse) => "WithResponse",
+                    None => "",
+                }
+                .into(),
             );
+            if ui.get_page() == 1 {
+                sync_history(&ui, &history);
+            }
             ui.set_status(view.message.into());
         });
     }

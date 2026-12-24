@@ -51,13 +51,16 @@ bcdDevice 8891). Model docelowy MELK-OA21 A1, firmware nieznany.
   11:03:15. Licznik udanych uśpień wzrósł z 0 do 1. HCI wskazał zamknięcie
   łącza na czas uśpienia. Po wybudzeniu system odtworzył połączenie LE,
   panel pokazał utratę sesji. Nie odtworzono poleceń.
-- **Powrót wyłącznie z panelu nie zadziałał.** Skan pokazał wpis z pamięci,
-  a próba połączenia dała „Urządzenie zajęte”. Zgodnie z ochroną
-  w [Bluetooth::prepare](../src/control.rs) aplikacja nie przejmuje
+- **Powrót wyłącznie z panelu nie zadziałał w wersji `397d043`.** Skan pokazał
+  wpis z pamięci, a próba połączenia dała „Urządzenie zajęte”. Zgodnie z ochroną
+  w [Bluetooth::prepare](../src/control.rs) aplikacja nie przejmowała
   połączenia zastanego w systemie. Po ręcznym rozłączeniu wyłącznie
   badanego OA21 w BlueZ kolejny skan wykazał 19 wystąpień nazwy w HCI.
   Bez restartu aplikacji udało się połączyć, włączyć, wysłać #AF00FF
   i wyłączyć. Operator potwierdził fiolet i wyłączenie.
+  *(W kolejnej wersji dodano śledzenie własnej utraconej sesji oraz jawny
+  przycisk „Rozłącz w systemie i połącz” — wymaga ponownej próby sprzętowej
+  w celu zmiany wpisu w [macierzy F6](f6.md)).*
 - Po zamknięciu panelu HCI potwierdził rozłączenie. Do izolowanej
   konfiguracji z zapisanym OA21 dodano testową scenę lokalną F6 Blue.
   Po restarcie LumaLink skan wykrył taśmę, zachował alias i pozwolił

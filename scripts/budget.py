@@ -105,7 +105,7 @@ def measure(child, args, data):
     time.sleep(1)
     first = state(child)
     data['initial'] = first
-    if (first['width'], first['height']) != (1200*args.scale, 800*args.scale):
+    if (first['width'], first['height']) != (960*args.scale, 660*args.scale):
         raise ValueError('Unexpected physical window size')
     if args.scan_delay:
         wait_until(started+args.scan_delay)

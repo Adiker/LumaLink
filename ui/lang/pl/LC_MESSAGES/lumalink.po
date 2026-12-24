@@ -600,3 +600,35 @@ msgstr "Zamknij"
 msgctxt "MainWindow"
 msgid "Language"
 msgstr "Język"
+
+msgctxt "MainWindow"
+msgid "Reset system link & connect"
+msgstr "Rozłącz w systemie i połącz"
+
+msgctxt "MainWindow"
+msgid "Bluetooth adapter"
+msgstr "Adapter Bluetooth"
+
+msgctxt "MainWindow"
+msgid "Refresh"
+msgstr "Odśwież"
+
+msgctxt "MainWindow"
+msgid "Live send"
+msgstr "Wysyłaj na żywo"
+
+msgctxt "MainWindow"
+msgid "Delete device"
+msgstr "Usuń urządzenie"
+
+msgctxt "MainWindow"
+msgid "Use current colour"
+msgstr "Użyj koloru z panelu"
+
+msgctxt "MainWindow"
+msgid "Scene effect"
+msgstr "Efekt sceny"
+
+msgctxt "MainWindow"
+msgid "Copy diagnostic report"
+msgstr "Kopiuj raport diagnostyczny"

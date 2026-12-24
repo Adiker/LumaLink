@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use lumalink::{
-    model::{Candidate, DeviceId, DeviceRecord, Group, Output, Scene},
+    model::{Candidate, DeviceId, DeviceRecord, Group, Output, Rgb, Scene},
     protocol::fff0,
 };
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,10 @@ pub enum Theme {
     Oled,
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -32,6 +36,12 @@ pub struct Settings {
     #[serde(default)]
     pub language: crate::i18n::Language,
     pub selected: Option<DeviceId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub live_control: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_colors: Vec<Rgb>,
 }
 
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
@@ -161,6 +171,23 @@ impl Config {
                 "Selected device missing.",
             )));
         }
+        if self
+            .settings
+            .adapter
+            .as_deref()
+            .is_some_and(|a| !valid_text(a) || a.chars().count() > 128)
+        {
+            return Err(io::Error::other(crate::i18n::text(
+                "Nieprawidłowy identyfikator adaptera Bluetooth.",
+                "Invalid Bluetooth adapter identifier.",
+            )));
+        }
+        if self.settings.recent_colors.len() > 6 {
+            return Err(io::Error::other(crate::i18n::text(
+                "Zbyt wiele zapisanych ostatnich kolorów.",
+                "Too many saved recent colours.",
+            )));
+        }
         Ok(())
     }
 
@@ -207,6 +234,81 @@ impl Config {
         next.validate()?;
         *self = next;
         Ok(())
+    }
+
+    pub fn device_usage(&self, id: DeviceId) -> (usize, usize) {
+        let groups = self
+            .groups
+            .iter()
+            .filter(|g| g.members().iter().any(|e| e.device == id))
+            .count();
+        let scenes = self
+            .scenes
+            .iter()
+            .filter(|s| s.entries().iter().any(|(e, _)| e.device == id))
+            .count();
+        (groups, scenes)
+    }
+
+    pub fn forget(&mut self, id: DeviceId) -> io::Result<()> {
+        if !self.devices.iter().any(|d| d.id() == id) {
+            return Err(io::Error::other(crate::i18n::text(
+                "Brak urządzenia.",
+                "Device missing.",
+            )));
+        }
+        let mut next = self.clone();
+        next.devices.retain(|d| d.id() != id);
+        let mut groups = Vec::with_capacity(next.groups.len());
+        for g in next.groups {
+            let members: Vec<_> = g
+                .members()
+                .iter()
+                .copied()
+                .filter(|e| e.device != id)
+                .collect();
+            if !members.is_empty() {
+                groups.push(Group::new(g.id, g.name, members));
+            }
+        }
+        next.groups = groups;
+        let mut scenes = Vec::with_capacity(next.scenes.len());
+        for s in next.scenes {
+            let entries: Vec<_> = s
+                .entries()
+                .iter()
+                .copied()
+                .filter(|(e, _)| e.device != id)
+                .collect();
+            if !entries.is_empty() {
+                scenes.push(
+                    Scene::new(s.id, s.name, entries)
+                        .map_err(|_| io::Error::other("invalid scene"))?,
+                );
+            }
+        }
+        next.scenes = scenes;
+        if next.settings.selected == Some(id) {
+            next.settings.selected = next.devices.first().map(DeviceRecord::id);
+        }
+        next.validate()?;
+        *self = next;
+        Ok(())
+    }
+
+    pub fn push_recent_color(&mut self, rgb: Rgb) -> bool {
+        let mut next = Vec::with_capacity(6);
+        next.push(rgb);
+        for old in &self.settings.recent_colors {
+            if *old != rgb && next.len() < 6 {
+                next.push(*old);
+            }
+        }
+        if next == self.settings.recent_colors {
+            return false;
+        }
+        self.settings.recent_colors = next;
+        true
     }
 }
 
@@ -379,6 +481,7 @@ mod tests {
             services: Default::default(),
             service_data: Default::default(),
             manufacturer_data: Default::default(),
+            rssi: None,
         }
     }
 

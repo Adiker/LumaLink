@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Warm starts on a dedicated, unoccluded Xvfb screen, 1200x800 at 100%."""
+"""Warm starts on a dedicated, unoccluded Xvfb screen, 960x660 at 100%."""
 
 import argparse
 import hashlib
@@ -26,7 +26,7 @@ def measure(binary, mode, count, markers):
 
     def frame():
         # Read the screen, including the header, RGB editor and footer.
-        pixels = root.get_image(0, 0, 1200, 800, X.ZPixmap, 0xffffffff).data
+        pixels = root.get_image(0, 0, 960, 660, X.ZPixmap, 0xffffffff).data
         return hashlib.sha256(pixels).hexdigest()
 
     def until(check):
@@ -47,7 +47,7 @@ def measure(binary, mode, count, markers):
             path.write_text(json.dumps(dict(version=5, config=dict(
                 devices=[], groups=[], scenes=[], settings=dict(theme='system')))))
         for run in range(count+1):
-            move(1210, 810)
+            move(970, 670)
             row = {}
             start = time.monotonic()
             command = [binary, '--budget-start'] if markers else [binary]
