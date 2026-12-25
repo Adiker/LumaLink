@@ -58,9 +58,13 @@ bcdDevice 8891). Model docelowy MELK-OA21 A1, firmware nieznany.
   badanego OA21 w BlueZ kolejny skan wykazał 19 wystąpień nazwy w HCI.
   Bez restartu aplikacji udało się połączyć, włączyć, wysłać #AF00FF
   i wyłączyć. Operator potwierdził fiolet i wyłączenie.
-  *(W kolejnej wersji dodano śledzenie własnej utraconej sesji oraz jawny
-  przycisk „Rozłącz w systemie i połącz” — wymaga ponownej próby sprzętowej
-  w celu zmiany wpisu w [macierzy F6](f6.md)).*
+- **Ponowna próba 25.12.2026 (`0982b78`, Slint Software, `960×660 @ 100%`):**
+  po aktywnym sterowaniu (efekt #52, płynna regulacja szybkości w trybie
+  *Wysyłaj na żywo*) i uśpieniu komputera, po wybudzeniu panel zgłosił utratę
+  połączenia bez odtwarzania poleceń. Pojedyncze kliknięcie **Połącz**
+  w panelu LumaLink przywróciło gotowość GATT (`FFF0 / FFF3 · WithoutResponse`)
+  od razu, bez ręcznego użycia `bluetoothctl`. Zanonimizowany eksport raportu
+  z zakładki **Diagnostyka** potwierdził brak nazw własnych i adresów BLE.
 - Po zamknięciu panelu HCI potwierdził rozłączenie. Do izolowanej
   konfiguracji z zapisanym OA21 dodano testową scenę lokalną F6 Blue.
   Po restarcie LumaLink skan wykrył taśmę, zachował alias i pozwolił
