@@ -1,3 +1,11 @@
+# LumaLink 0.3.0
+
+- Zmniejszono zużycie pamięci RAM na ekranach 100%, 150% i 200% (profil wydania z LTO i `opt-level = "z"`, bezalokacyjny katalog efektów, leniwe ładowanie historii Diagnostyki oraz zwarty domyślny rozmiar okna `960×660` przy zachowaniu pełnej funkcjonalności i skalowania). Rozmiar pliku binarnego spadł o ponad 60%.
+- Naprawiono powrót do sterowania po uśpieniu systemu (automatyczne czyszczenie własnego starego łącza po utracie sesji oraz jawny przycisk **Rozłącz w systemie i połącz** przy błędzie „Urządzenie zajęte”). Potwierdzono sprzętowo na MELK-OA21 A1 na Linuksie.
+- Dodano wyświetlanie siły sygnału RSSI (dBm) na liście skanowania oraz wybór adaptera Bluetooth w zakładce Diagnostyka.
+- Dodano opcjonalny tryb **Wysyłaj na żywo** (domyślnie wyłączony, throttling 60 ms), strumieniowe wyniki skanowania, szybkie łączenie z zapisanym urządzeniem (`early-exit`), usuwanie zapisanych urządzeń (z potwierdzeniem i czyszczeniem grup/scen), trwałe ostatnie kolory oraz przycisk **Użyj koloru z panelu** i listę efektów w edytorze scen.
+- Dodano raportowanie zweryfikowanego trybu zapisu GATT (`WithoutResponse` / `WithResponse`) oraz przycisk **Kopiuj raport diagnostyczny** (zanonimizowany eksport bez nazw i adresów BLE).
+
 # LumaLink 0.2.0
 
 - Dodano motyw OLED z czarnym tłem. Wyrównano napisy na paskach i przy suwakach, poprawiono widoczność komunikatów i układ małych okien.

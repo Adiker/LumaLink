@@ -59,7 +59,7 @@ z oryginalnymi nazwami, grupami, kolejnością i identyfikatorami.
   License, v. 2.0. If a copy of the MPL was not distributed with this
   file, You can obtain one at https://mozilla.org/MPL/2.0/.
   Źródło znajduje się w vendor/sctk-adwaita-0.10.1/src/lib.rs
-  w archiwum lumalink-0.2.0.tar.gz towarzyszącym pakietom.
+  w archiwum lumalink-0.3.0.tar.gz towarzyszącym pakietom.
 - W pakietach ASSETS.tsv uzupełnia COMPONENTS.tsv. DEPENDENCIES.txt
   zawiera m.in. noty autorów definicji XML protokołów Wayland na Linuksie.
 - Tylko AppImage używa type2-runtime. Jego źródła, źródła squashfuse
