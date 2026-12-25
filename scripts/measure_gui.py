@@ -77,7 +77,7 @@ def measure(args, writer, run):
                 raise RuntimeError("Window creation failed")
             renderer, width, height, scale = line.split()
             if (int(width), int(height), float(scale)) != (
-                1200 * args.scale, 800 * args.scale, args.scale
+                960 * args.scale, 660 * args.scale, args.scale
             ):
                 raise ValueError(f"Unexpected window dimensions: {line}")
             time.sleep(args.warmup)

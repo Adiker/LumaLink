@@ -62,8 +62,8 @@ component Channel inherits HorizontalLayout {
 
 export component MainWindow inherits Window {
     title: "LumaLink";
-    preferred-width: 1200px;
-    preferred-height: 800px;
+    preferred-width: 960px;
+    preferred-height: 660px;
     min-width: 680px;
     min-height: 480px;
     background: root.theme-index == 3 ? #000000 : Palette.background;
@@ -73,6 +73,12 @@ export component MainWindow inherits Window {
     in property <bool> scanning;
     in property <bool> ready;
     in property <bool> closing;
+    in-out property <bool> busy-reset;
+    in property <[string]> adapters;
+    in-out property <int> adapter-index;
+    callback force-connect(int);
+    callback change-adapter(int);
+    callback refresh-adapters();
     in property <string> status: @tr("Power on your controller and click Scan to find nearby devices.");
     in property <[string]> devices;
     in-out property <int> selection: 0;
@@ -82,7 +88,19 @@ export component MainWindow inherits Window {
     in property <[string]> saved;
     in property <bool> read-only;
     in property <bool> matched;
+    in property <bool> saved-bound;
     in-out property <bool> chosen;
+    in-out property <bool> deleting-device;
+    in property <string> delete-warning;
+    in-out property <bool> live-control;
+    in property <[string]> scene-effects;
+    in-out property <int> scene-effect-index: -1;
+    callback toggle-live(bool);
+    callback live-brightness(int);
+    callback live-adjust(Adjustment, int);
+    callback forget-saved();
+    callback sync-scene-catalog();
+    callback pick-scene-effect(int);
     in property <bool> save-error;
     in property <string> notice;
     private property <bool> long-notice: root.notice != "" &&
@@ -124,12 +142,17 @@ export component MainWindow inherits Window {
     callback toggle-multi();
     callback pick-target(int,bool,bool);
     callback group-action(GroupAction);
+    callback sync-history();
     changed page => {
         root.deleting = false;
+        root.deleting-device = false;
         root.confirm-retry = false;
         root.confirming = false;
+        root.sync-history();
     }
     in property <string> family;
+    in property <string> gatt-mode;
+    callback copy-diagnostics();
     in property <bool> can-white;
     in property <bool> can-ct;
     in property <bool> can-scene;
@@ -197,6 +220,7 @@ export component MainWindow inherits Window {
             if event.text == Key.Escape {
                 if root.confirming {root.confirming=false;}
                 else if root.deleting {root.deleting=false;}
+                else if root.deleting-device {root.deleting-device=false;}
                 else if root.confirm-retry {root.confirm-retry=false;}
                 else if root.page != 0 || root.manage {root.page=0;root.manage=false;}
                 else if root.scanning || (!root.idle && !root.ready && !root.closing) {root.stop();}
@@ -312,7 +336,7 @@ export component MainWindow inherits Window {
                             enabled: root.idle && root.devices.length > 0;
                             model: root.devices;
                             current-index <=> root.selection;
-                            selected(value) => { root.confirming = false; root.chosen = true; root.select-profile(root.selection); }
+                            selected(value) => { root.confirming = false; root.busy-reset = false; root.chosen = true; root.select-profile(root.selection); }
                         }
                         Button {
                             enabled: root.idle || root.scanning;
@@ -321,10 +345,14 @@ export component MainWindow inherits Window {
                             clicked => { if root.scanning { root.stop(); } else { root.search(); } }
                         }
                         Button {
-                            enabled: !root.scanning && !root.closing && (!root.idle || (root.multi ? root.can-join : root.devices.length > 0 && root.chosen));
-                            primary: root.idle && root.devices.length > 0;
+                            enabled: !root.closing && (
+                                (!root.idle && !root.scanning)
+                                || (root.scanning && !root.multi && root.devices.length > 0 && root.chosen)
+                                || (root.idle && (root.multi ? root.can-join : (root.devices.length > 0 && root.chosen) || root.saved-bound))
+                            );
+                            primary: (root.idle || root.scanning) && (root.devices.length > 0 || root.saved-bound);
                             text: root.idle || root.scanning ? @tr("Connect") : root.ready ? @tr("Disconnect") : @tr("Cancel");
-                            clicked => { if root.idle { root.page=0; root.manage = false; root.confirming = false; root.connect-device(root.selection); } else { root.stop(); } }
+                            clicked => { if root.idle || root.scanning { root.page=0; root.manage = false; root.confirming = false; root.connect-device(root.selection); } else { root.stop(); } }
                         }
                     }
                     HorizontalLayout {
@@ -332,6 +360,10 @@ export component MainWindow inherits Window {
                         Dot { diameter: 9px;
                             tint: root.ready ? #10b981 : root.idle ? #93969f : #eba531; }
                         RowText { text: root.status; wrap: word-wrap; horizontal-stretch: 1; }
+                        if root.busy-reset && root.idle && !root.multi && root.devices.length > 0 && root.chosen: Button {
+                            text: @tr("Reset system link & connect");
+                            clicked => { root.busy-reset = false; root.page = 0; root.manage = false; root.confirming = false; root.force-connect(root.selection); }
+                        }
                     }
                     if root.page == 4: VerticalLayout {
                         spacing: 10px;
@@ -391,12 +423,27 @@ export component MainWindow inherits Window {
                                 ComboBox {accessible-label:@tr("Scene power"); model:[@tr("Keep power state"),@tr("On"),@tr("Off")];current-index <=> root.local-power;}
                                 Text {text:@tr("Brightness %");color:Palette.foreground;vertical-alignment:center;}
                                 LineEdit {accessible-label:@tr("Scene brightness");placeholder-text:@tr("Brightness 0–100%");text <=> root.local-brightness;enabled:root.local-power!=2;}
-                                ComboBox {accessible-label:@tr("Scene mode");model:[@tr("Keep mode"),"RGB",@tr("White"),"CT",@tr("Effect"),@tr("MELK scene"),"EQ"];current-index <=> root.local-mode;enabled:root.local-power!=2;}
+                                ComboBox {accessible-label:@tr("Scene mode");model:[@tr("Keep mode"),"RGB",@tr("White"),"CT",@tr("Effect"),@tr("MELK scene"),"EQ"];current-index <=> root.local-mode;enabled:root.local-power!=2;selected(v)=>{root.sync-scene-catalog();}}
+                            }
+                            if (root.local-mode == 4 || root.local-mode == 5) && root.local-power != 2 && root.scene-effects.length > 0: HorizontalLayout {
+                                spacing: 8px;
+                                RowText { text: @tr("Catalogue"); }
+                                ComboBox {
+                                    accessible-label: @tr("Scene effect");
+                                    horizontal-stretch: 1;
+                                    model: root.scene-effects;
+                                    current-index <=> root.scene-effect-index;
+                                    selected(v) => { root.pick-scene-effect(self.current-index); }
+                                }
                             }
                             HorizontalLayout {
                                 spacing: 8px;
                                 if root.local-mode>0 && root.local-power!=2: Text {text:root.local-mode==1?"HEX":root.local-mode==2?@tr("White %"):root.local-mode==3?@tr("Warm %"):"ID";color:Palette.foreground;vertical-alignment:center;}
                                 if root.local-mode>0 && root.local-power!=2: LineEdit { accessible-label:@tr("Mode value");text <=> root.local-value;placeholder-text:root.local-mode==1 ? "#RRGGBB" : root.local-mode==2 ? @tr("White 0–100%") : root.local-mode==3 ? @tr("Warm 0–100%") : @tr("Device catalogue ID"); }
+                                if root.local-mode==1 && root.local-power!=2: Button {
+                                    text: @tr("Use current colour");
+                                    clicked => { root.local-value = root.hex; }
+                                }
                                 if root.local-mode>=4 && root.local-power!=2: Text {text:@tr("Speed %");color:Palette.foreground;vertical-alignment:center;}
                                 if root.local-mode>=4 && root.local-power!=2: LineEdit {accessible-label:@tr("Scene speed");text <=> root.local-speed;placeholder-text:@tr("Speed 0–100%");}
                                 Button {text:@tr("Apply to target");clicked => {root.scene-action(SceneAction.set,root.edit-index);} }
@@ -490,7 +537,8 @@ export component MainWindow inherits Window {
                             selected(value) => { root.confirming = false; root.choose-saved(self.current-index); }
                         }
                         Text {
-                            text: root.confirming ? @tr("Rebind the saved device to the selected scan result?") :
+                            text: root.deleting-device ? root.delete-warning :
+                                root.confirming ? @tr("Rebind the saved device to the selected scan result?") :
                                 root.saved.length == 0 ? @tr("Scan for a device, select it above and enter a name.") :
                                 root.matched ? @tr("Saved device found. You can rename it or choose a different binding.") :
                                 @tr("No match. Scan for the device and select it above.");
@@ -500,19 +548,24 @@ export component MainWindow inherits Window {
                             accessible-label: @tr("Device name");
                             placeholder-text: @tr("Device name (1–64 characters)");
                             text <=> root.alias;
-                            enabled: !root.read-only && !root.confirming;
+                            enabled: !root.read-only && !root.confirming && !root.deleting-device;
                         }
                         HorizontalLayout {
                             spacing: 12px;
                             Button {
-                                text: root.confirming ? @tr("Cancel") : @tr("Save as new");
-                                enabled: root.idle && !root.read-only && root.chosen && root.devices.length > 0;
-                                clicked => { if root.confirming { root.confirming = false; } else { root.remember(false); } }
+                                text: root.confirming || root.deleting-device ? @tr("Cancel") : @tr("Save as new");
+                                enabled: root.idle && !root.read-only && (root.confirming || root.deleting-device || (root.chosen && root.devices.length > 0));
+                                clicked => { if root.confirming || root.deleting-device { root.confirming = false; root.deleting-device = false; } else { root.remember(false); } }
                             }
                             Button {
                                 text: root.confirming ? @tr("Confirm binding") : @tr("Rebind / save name");
-                                enabled: root.idle && !root.read-only && root.saved.length > 0 && root.chosen && root.devices.length > 0;
+                                enabled: root.idle && !root.read-only && !root.deleting-device && root.saved.length > 0 && root.chosen && root.devices.length > 0;
                                 clicked => { root.remember(true); }
+                            }
+                            Button {
+                                text: root.deleting-device ? @tr("Confirm deletion") : @tr("Delete device");
+                                enabled: root.idle && !root.read-only && !root.confirming && root.saved.length > 0;
+                                clicked => { root.forget-saved(); }
                             }
                         }
                     }
@@ -530,6 +583,11 @@ export component MainWindow inherits Window {
                                 if root.family != "" || root.can-speed: Button { text: root.family == "" ? @tr("Speed") : @tr("Effects"); primary: root.tab == 2; clicked => { root.tab = 2; } }
                                 if root.can-mic: Button { text: @tr("Microphone"); primary: root.tab == 3; clicked => { root.tab = 3; } }
                                 Rectangle { horizontal-stretch: 1; }
+                                CheckBox {
+                                    text: @tr("Live send");
+                                    checked <=> root.live-control;
+                                    toggled => { root.toggle-live(self.checked); }
+                                }
                                 Button { text: @tr("On"); enabled: root.live; clicked => { root.power(true); } }
                                 Button { text: @tr("Off"); enabled: root.live; clicked => { root.power(false); } }
                             }
@@ -605,7 +663,7 @@ export component MainWindow inherits Window {
                                 spacing: root.height < 630px ? 8px : 14px;
                                 if root.can-white: HorizontalLayout {
                                     spacing: 12px;
-                                    Channel { label: "W"; tint: white; level: root.white-level; edit(v) => {root.white-level = v;} limit: 100; active: root.live; }
+                                    Channel { label: "W"; tint: white; level: root.white-level; edit(v) => {root.white-level = v; root.live-adjust(Adjustment.white, v);} limit: 100; active: root.live; }
                                     Button { text: @tr("Send white"); enabled: root.live; clicked => {root.adjust(Adjustment.white,round(root.white-level));} }
                                 }
                                 if root.can-ct: VerticalLayout {
@@ -613,7 +671,7 @@ export component MainWindow inherits Window {
                                     Text { text: @tr("Warm ") + round(root.warm) + @tr("%   ·   Cool ") + (100-round(root.warm)) + "%"; color: Palette.foreground; }
                                     HorizontalLayout {
                                         spacing: 12px;
-                                        Channel { label: "CT"; tint: #ffbb77; level: root.warm; edit(v) => {root.warm = v;} limit: 100; active: root.live; }
+                                        Channel { label: "CT"; tint: #ffbb77; level: root.warm; edit(v) => {root.warm = v; root.live-adjust(Adjustment.ct, v);} limit: 100; active: root.live; }
                                         Button { text: @tr("Send mix"); enabled: root.live; clicked => {root.adjust(Adjustment.ct,round(root.warm));} }
                                     }
                                 }
@@ -635,7 +693,7 @@ export component MainWindow inherits Window {
                                 if root.scenes: Text { text: @tr("Factory scenes stored on the controller. Experimental support."); color: Palette.foreground; wrap: word-wrap; }
                                 if root.can-speed && !root.scenes: HorizontalLayout {
                                     spacing: 10px;
-                                    Channel { label: "↠"; tint: #ba8bff; level: root.speed; edit(v) => {root.speed = v;} active: root.live; limit: 100; description: @tr("Speed"); }
+                                    Channel { label: "↠"; tint: #ba8bff; level: root.speed; edit(v) => {root.speed = v; root.live-adjust(Adjustment.speed, v);} active: root.live; limit: 100; description: @tr("Speed"); }
                                     Button { text: @tr("Send speed"); enabled: root.live; clicked => {root.adjust(Adjustment.speed,round(root.speed));} }
                                 }
                             }
@@ -661,7 +719,7 @@ export component MainWindow inherits Window {
                             Rectangle { height: 1px; background: Palette.foreground; opacity: 0.18; }
                             HorizontalLayout {
                                 spacing: 10px;
-                                Channel { label: "☀"; description: @tr("Brightness"); tint: #edb230; level: root.light; edit(v) => {root.light = v;} limit: 100; active: root.live; }
+                                Channel { label: "☀"; description: @tr("Brightness"); tint: #edb230; level: root.light; edit(v) => {root.light = v; root.live-brightness(v);} limit: 100; active: root.live; }
                                 Button { text: @tr("Send brightness"); enabled: root.live; clicked => {root.brightness(round(root.light));} }
                             }
                             Text { text: @tr("The preview and sliders show your selection. The controller does not report the light’s state."); color: Palette.foreground; opacity: 0.8; wrap: word-wrap; }
@@ -672,15 +730,36 @@ export component MainWindow inherits Window {
                             alignment: start;
                             spacing: 10px;
                             Text { text: @tr("Diagnostics  ·  ") + root.renderer + "  ·  " + round(root.scale*100) + "%"; wrap: word-wrap; font-size: 18px; font-weight: 700; color: Palette.foreground; }
-                            Text { text: (root.multi && root.target-count > 0 && root.family == "" ? @tr("fff0 / mixed") : root.family == "" ? @tr("No profile selected") : "fff0 / " + root.family) + "     ·     GATT  " + (root.ready ? @tr("FFF0 / FFF3 · ready") : root.idle || root.scanning ? @tr("no session") : root.closing ? @tr("closing") : @tr("connecting and verifying")); color: Palette.foreground; wrap: word-wrap; }
+                            Text { text: (root.multi && root.target-count > 0 && root.family == "" ? @tr("fff0 / mixed") : root.family == "" ? @tr("No profile selected") : "fff0 / " + root.family) + "     ·     GATT  " + (root.ready ? (@tr("FFF0 / FFF3 · ready") + (root.gatt-mode != "" ? " (" + root.gatt-mode + ")" : "")) : root.idle || root.scanning ? @tr("no session") : root.closing ? @tr("closing") : @tr("connecting and verifying")); color: Palette.foreground; wrap: word-wrap; }
                             if root.family != "": Text {
                                 text: @tr("RGB  ·  Brightness") + (root.can-white ? "  ·  W" : "") + (root.can-ct ? "  ·  CT" : "") + (root.can-mic ? @tr("  ·  Microphone") : "") + (root.can-scene ? @tr("  ·  Built-in scenes") : "");
                                 color: Palette.foreground; wrap: word-wrap;
                             }
                             if root.multi: Text {text:root.group-status; wrap: word-wrap; color:Palette.foreground;}
+                            Text { text: @tr("Bluetooth adapter"); font-weight: 600; color: Palette.foreground; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ComboBox {
+                                    accessible-label: @tr("Bluetooth adapter");
+                                    horizontal-stretch: 1;
+                                    enabled: root.idle && root.adapters.length > 0;
+                                    model: root.adapters;
+                                    current-index <=> root.adapter-index;
+                                    selected(value) => { root.change-adapter(self.current-index); }
+                                }
+                                Button {
+                                    text: @tr("Refresh");
+                                    enabled: root.idle;
+                                    clicked => { root.refresh-adapters(); }
+                                }
+                            }
                             Text { text: @tr("History without names or addresses · newest events first"); color: Palette.foreground; wrap: word-wrap; }
                             TextEdit { accessible-label: @tr("Event history"); height: root.side ? 240px : 174px; read-only: true; text: root.history; }
-                            Button { text: @tr("Back to controls"); clicked => {root.page=0;} }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button { text: @tr("Copy diagnostic report"); clicked => { root.copy-diagnostics(); } }
+                                Button { text: @tr("Back to controls"); clicked => {root.page=0;} }
+                            }
                         }
                     }
                     if root.page == 2: VerticalLayout {

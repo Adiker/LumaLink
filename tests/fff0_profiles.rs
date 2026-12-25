@@ -15,6 +15,7 @@ fn candidate(local: Option<&str>, system: Option<&str>) -> Candidate {
         services: Default::default(),
         service_data: Default::default(),
         manufacturer_data: Default::default(),
+        rssi: None,
         source: Observation::Advertisement,
     }
 }

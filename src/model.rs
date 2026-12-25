@@ -100,6 +100,7 @@ pub struct Candidate {
     pub services: BTreeSet<u128>,
     pub service_data: BTreeMap<u128, Vec<u8>>,
     pub manufacturer_data: BTreeMap<u16, Vec<u8>>,
+    pub rssi: Option<i16>,
     pub source: Observation,
 }
 

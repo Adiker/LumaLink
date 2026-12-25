@@ -34,6 +34,7 @@ pub struct Status {
     pub draining: bool,
     pub error: Option<OperationError>,
     pub gatt_error: Option<GattError>,
+    pub write_mode: Option<WriteMode>,
 }
 
 /// Latest state only. Never expose a watch borrow across application callbacks.
@@ -80,6 +81,7 @@ impl Core {
             self.status.state = SessionState::Connecting;
             self.status.error = None;
             self.status.gatt_error = None;
+            self.status.write_mode = None;
             self.publish();
         }
         Ok(())
@@ -110,6 +112,7 @@ impl Core {
         });
         self.status.state = SessionState::Offline;
         self.status.draining = true;
+        self.status.write_mode = None;
         self.status.error = (error != OperationError::Interrupted).then_some(error);
         self.explicit = false;
         self.publish();
@@ -190,6 +193,7 @@ impl Session {
             draining: false,
             error: None,
             gatt_error: None,
+            write_mode: None,
         };
         let shared = Arc::new(Shared {
             core: Mutex::new(Core {
@@ -469,6 +473,7 @@ impl<L: Link> Worker<L> {
             self.shared.lock().status.gatt_error = Some(e);
             OperationError::ProfileMismatch
         })?;
+        self.shared.lock().status.write_mode = Some(mode);
         self.transition(g, SessionState::Initializing)?;
         // fff0 has no initialization writes or notification subscription.
         tokio::task::yield_now().await;

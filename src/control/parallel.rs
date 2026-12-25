@@ -61,21 +61,33 @@ impl Lane {
 }
 struct Ready(DeviceId, Arc<Session>, Candidate);
 
-async fn drive(
-    backend: &impl Backend,
+struct DriveSpec {
     target: Target,
     binding: Option<Binding>,
+    wanted: Arc<Vec<Binding>>,
+    force: bool,
+}
+
+async fn drive(
+    backend: &impl Backend,
+    spec: DriveSpec,
     discovery: Discovery,
     mut stop: watch::Receiver<bool>,
     ready: mpsc::UnboundedSender<Ready>,
 ) -> Result<()> {
+    let DriveSpec {
+        target,
+        binding,
+        wanted,
+        force,
+    } = spec;
     let open = async {
         let c = match target.candidate {
             Some(c) => c,
             None => {
                 let binding = binding.ok_or(Error::NeedsRebinding)?;
                 let results = discovery
-                    .get_or_init(|| backend.locate())
+                    .get_or_init(|| backend.locate_targets(&wanted))
                     .await
                     .as_ref()
                     .map_err(|e| *e)?;
@@ -96,7 +108,7 @@ async fn drive(
     let (link, lost) = tokio::select! {
         biased;
         _=stop.changed()=>return Err(Error::Interrupted),
-        result=timeout(Duration::from_secs(5),backend.prepare(&c))=>result.map_err(|_|Error::Timeout(Phase::Connect))??,
+        result=timeout(Duration::from_secs(10),backend.prepare_with_reset(&c, force))=>result.map_err(|_|Error::Timeout(Phase::Connect))??,
     };
     tokio::pin!(lost);
     let (session, worker) = Session::spawn(target.id, c.clone(), link)?;
@@ -309,7 +321,7 @@ pub(super) async fn run(
     show: &mut impl FnMut(View),
     devices: Arc<Vec<Candidate>>,
     stopped: &mut HashSet<Binding>,
-) -> String {
+) -> (String, bool) {
     let mut lanes: Vec<Lane> = vec![];
     let mut single = None;
     let mut action = Some(first);
@@ -320,16 +332,19 @@ pub(super) async fn run(
     let mut seq = 0;
     let mut message = crate::i18n::text("Łączenie…", "Connecting…").to_string();
     let mut stopping = false;
+    let mut busy_reset = false;
     loop {
         let mut discovery = None;
         let mut start = Vec::new();
         let mut send = Vec::new();
         let mut explicit = false;
+        let mut force = false;
         if let Some(request) = action.take() {
             let request = match request {
-                Request::Connect(i, id) => {
+                Request::Connect(i, id) | Request::ForceConnect(i, id) => {
+                    force = matches!(request, Request::ForceConnect(..));
                     let Some(c) = devices.get(i) else {
-                        return explain(Error::NeedsRebinding);
+                        return (explain(Error::NeedsRebinding), false);
                     };
                     single = Some(id);
                     Request::ConnectMany(vec![Target {
@@ -343,6 +358,19 @@ pub(super) async fn run(
                 other => other,
             };
             match request {
+                Request::ConnectSaved(boxed) => {
+                    let (target, binding) = *boxed;
+                    explicit = true;
+                    single = Some(target.id);
+                    stopped.remove(&binding);
+                    if !lanes
+                        .iter()
+                        .any(|l| l.target.id == target.id || l.binding.as_ref() == Some(&binding))
+                    {
+                        start.push(lanes.len());
+                        lanes.push(Lane::new(target, Some(binding)));
+                    }
+                }
                 Request::ConnectMany(targets) => {
                     explicit = true;
                     for target in targets {
@@ -354,7 +382,7 @@ pub(super) async fn run(
                         }
                         if let Some(c) = &target.candidate {
                             if !devices.contains(c) {
-                                return explain(Error::NeedsRebinding);
+                                return (explain(Error::NeedsRebinding), false);
                             }
                             stopped.remove(&c.binding);
                         }
@@ -406,6 +434,19 @@ pub(super) async fn run(
                 _ => {}
             }
         }
+        let wanted: Arc<Vec<Binding>> = Arc::new(
+            start
+                .iter()
+                .filter_map(|&i| {
+                    let lane = &lanes[i];
+                    if lane.target.candidate.is_none() {
+                        lane.binding.clone()
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+        );
         for i in start {
             let lane = &mut lanes[i];
             if lane.stop.is_some() {
@@ -418,8 +459,12 @@ pub(super) async fn run(
             lane.report.message = crate::i18n::text("Łączenie…", "Connecting…").into();
             let future = drive(
                 backend,
-                lane.target.clone(),
-                lane.binding.clone(),
+                DriveSpec {
+                    target: lane.target.clone(),
+                    binding: lane.binding.clone(),
+                    wanted: wanted.clone(),
+                    force,
+                },
                 discovery.get_or_insert_with(Discovery::default).clone(),
                 signal,
                 tx.clone(),
@@ -486,10 +531,12 @@ pub(super) async fn run(
         );
         if workers.is_empty() && receipts.is_empty() {
             if lanes.is_empty() {
-                return crate::i18n::text("Sprawdź wyniki sceny.", "Check the scene results.")
-                    .into();
+                return (
+                    crate::i18n::text("Sprawdź wyniki sceny.", "Check the scene results.").into(),
+                    false,
+                );
             }
-            return message;
+            return (message, busy_reset);
         }
         let count = lanes
             .iter()
@@ -501,6 +548,10 @@ pub(super) async fn run(
             State::Connecting
         };
         if !queued_single {
+            let gatt_mode = lanes
+                .iter()
+                .filter_map(|l| l.session.as_ref().and_then(|s| s.status().write_mode))
+                .next();
             show(View {
                 state,
                 devices: devices.clone(),
@@ -514,6 +565,9 @@ pub(super) async fn run(
                         lanes.len()
                     )
                 },
+                busy_reset: false,
+                adapters: None,
+                gatt_mode,
             });
         }
         let until = lanes
@@ -550,9 +604,16 @@ pub(super) async fn run(
             }
             Some((i,e))=workers.next(),if !workers.is_empty()=>{
                 let lane=&mut lanes[i];
+                let was_ready = lane.report.state == State::Ready;
                 lane.session=None;lane.stop=None;
                 lane.deferred.clear();
                 lane.finish_waiting(Outcome::Failed(e));
+                if e == Error::Disconnected && was_ready && let Some(binding) = &lane.binding {
+                    backend.note_lost(binding);
+                }
+                if single.is_some() && e == Error::Busy {
+                    busy_reset = true;
+                }
                 if matches!(e,Error::PermissionDenied|Error::ProfileMismatch|Error::AdapterUnavailable){lane.blocked=Some(e);}
                 lane.report.state=State::Idle;
                 lane.report.values=Values::default();
@@ -564,6 +625,7 @@ pub(super) async fn run(
     }
     for l in &mut lanes {
         if stopping && let Some(binding) = l.binding.clone() {
+            backend.note_manual_stop(&binding);
             stopped.insert(binding);
         }
         l.stop();
@@ -573,6 +635,9 @@ pub(super) async fn run(
         devices,
         reports: vec![],
         message: crate::i18n::text("Rozłączanie…", "Disconnecting…").into(),
+        busy_reset: false,
+        adapters: None,
+        gatt_mode: None,
     });
     while let Some((id, Some(result), cmd)) = receipts.next().await {
         let lane = lanes.iter_mut().find(|l| l.target.id == id).unwrap();
@@ -581,5 +646,8 @@ pub(super) async fn run(
     while workers.next().await.is_some() {}
     #[cfg(feature = "budget")]
     crate::budget::observe(0, 0);
-    crate::i18n::text("Rozłączono.", "Disconnected.").into()
+    (
+        crate::i18n::text("Rozłączono.", "Disconnected.").into(),
+        false,
+    )
 }

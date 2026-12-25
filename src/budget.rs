@@ -63,6 +63,7 @@ impl Backend for Sim {
                 services: Default::default(),
                 service_data: Default::default(),
                 manufacturer_data: Default::default(),
+                rssi: Some(-60),
                 source: Observation::Advertisement,
             })
             .collect())

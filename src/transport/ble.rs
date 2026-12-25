@@ -41,6 +41,12 @@ fn failure(phase: Phase) -> impl FnOnce(BleError) -> Error {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdapterInfo {
+    pub id: String,
+    pub label: String,
+}
+
 pub struct BleAdapter {
     central: Adapter,
     id: String,
@@ -48,9 +54,35 @@ pub struct BleAdapter {
 }
 
 impl BleAdapter {
-    /// Pick the first powered radio. A WinRT adapter description alone is not unique.
-    pub async fn open() -> Result<Self> {
+    /// List powered-on Bluetooth adapters with their stable address ID and description.
+    pub async fn list() -> Result<Vec<AdapterInfo>> {
         let manager = Manager::new().await.map_err(unavailable)?;
+        let mut out = Vec::new();
+        for central in manager.adapters().await.map_err(unavailable)? {
+            if matches!(
+                central.adapter_state().await.map_err(unavailable)?,
+                CentralState::PoweredOn
+            ) {
+                let Some(addr) = central.adapter_address().await.map_err(unavailable)? else {
+                    continue;
+                };
+                let id = addr.to_string();
+                let info = central.adapter_info().await.unwrap_or_default();
+                let label = if info.is_empty() || info == id {
+                    id.clone()
+                } else {
+                    format!("{info} · {id}")
+                };
+                out.push(AdapterInfo { id, label });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Pick the preferred powered radio when available, or fall back to the first powered radio.
+    pub async fn open_preferred(preferred: Option<&str>) -> Result<Self> {
+        let manager = Manager::new().await.map_err(unavailable)?;
+        let mut fallback = None;
         for central in manager.adapters().await.map_err(unavailable)? {
             if matches!(
                 central.adapter_state().await.map_err(unavailable)?,
@@ -62,14 +94,28 @@ impl BleAdapter {
                     .map_err(unavailable)?
                     .ok_or(Error::AdapterUnavailable)?
                     .to_string();
-                return Ok(Self {
-                    central,
-                    id,
-                    scanning: Arc::default(),
-                });
+                if preferred.is_some_and(|want| want == id) {
+                    return Ok(Self {
+                        central,
+                        id,
+                        scanning: Arc::default(),
+                    });
+                }
+                if fallback.is_none() {
+                    fallback = Some(Self {
+                        central,
+                        id,
+                        scanning: Arc::default(),
+                    });
+                }
             }
         }
-        Err(Error::AdapterUnavailable)
+        fallback.ok_or(Error::AdapterUnavailable)
+    }
+
+    /// Pick the first powered radio. A WinRT adapter description alone is not unique.
+    pub async fn open() -> Result<Self> {
+        Self::open_preferred(None).await
     }
 
     /// Reserve the radio for one scan. Pass the temporary directly to scan::collect.
@@ -175,6 +221,7 @@ fn candidate(binding: Binding, p: PeripheralProperties, source: Observation) -> 
             .map(|(u, v)| (u.as_u128(), v))
             .collect(),
         manufacturer_data: p.manufacturer_data.into_iter().collect(),
+        rssi: p.rssi,
     }
 }
 

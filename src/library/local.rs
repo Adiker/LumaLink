@@ -5,9 +5,12 @@ use crate::{
     DeviceRow, Request, SceneAction,
     scenes::{self, Play},
 };
-use lumalink::model::{
-    Command, Driver, EffectKey, EffectKind, EndpointId, Look, Mode, Outcome, Output, Percent, Rgb,
-    Scene, SceneId, WhiteMix,
+use lumalink::{
+    model::{
+        Command, Driver, EffectKey, EffectKind, EndpointId, Look, Mode, Outcome, Output, Percent,
+        Rgb, Scene, SceneId, WhiteMix,
+    },
+    protocol::catalog,
 };
 use std::collections::HashSet;
 use tokio::sync::mpsc as channel;
@@ -19,6 +22,7 @@ pub(super) struct Editor {
     playing: String,
     plays: Vec<Play>,
     selected: HashSet<DeviceId>,
+    scene_catalog: Vec<&'static catalog::Entry>,
 }
 
 fn alias(data: &Config, id: DeviceId) -> String {
@@ -266,6 +270,7 @@ impl Editor {
         ui.set_scene_name(current.map_or_else(Default::default, |s| s.name.clone().into()));
         self.preview(ui, data);
         self.edit(ui, 0);
+        self.sync_catalog(ui, data);
     }
     pub(super) fn preview(&self, ui: &MainWindow, data: &Config) {
         let colors = self
@@ -323,6 +328,49 @@ impl Editor {
         };
         ui.set_local_mode(mode);
         ui.set_local_value(value.into());
+    }
+
+    pub(super) fn sync_catalog(&mut self, ui: &MainWindow, data: &Config) {
+        let mode = ui.get_local_mode();
+        let edit_i = usize::try_from(ui.get_edit_index()).ok();
+        let catalog = edit_i
+            .and_then(|i| self.draft.get(i))
+            .and_then(|(e, _)| data.devices.iter().find(|d| d.id() == e.device))
+            .and_then(|d| d.last_ble_name.as_deref())
+            .and_then(fff0::profile)
+            .and_then(|p| p.outputs.get(&Output::Main).and_then(|c| c.effects));
+        let scenes = match mode {
+            4 => false,
+            5 => true,
+            _ => {
+                self.scene_catalog.clear();
+                ui.set_scene_effects(ModelRc::default());
+                ui.set_scene_effect_index(-1);
+                return;
+            }
+        };
+        let Some(family) = catalog else {
+            self.scene_catalog.clear();
+            ui.set_scene_effects(ModelRc::default());
+            ui.set_scene_effect_index(-1);
+            return;
+        };
+        let (model, list) = crate::panel::catalog_model(family, scenes, "");
+        let current_id = ui.get_local_value().trim().parse::<u16>().ok();
+        let idx = current_id
+            .and_then(|id| list.iter().position(|e| e.key.id == id))
+            .map_or(-1, |i| i as i32);
+        self.scene_catalog = list;
+        ui.set_scene_effects(model);
+        ui.set_scene_effect_index(idx);
+    }
+
+    pub(super) fn pick_catalog(&self, ui: &MainWindow, index: i32) {
+        if let Ok(i) = usize::try_from(index)
+            && let Some(entry) = self.scene_catalog.get(i)
+        {
+            ui.set_local_value(entry.key.id.to_string().into());
+        }
     }
     pub(super) fn results(&self, ui: &MainWindow, data: &Config) {
         let mut sent = 0;
@@ -613,6 +661,7 @@ impl Library {
             }
         }
         editor.preview(ui, &self.data);
+        editor.sync_catalog(ui, &self.data);
         editor.results(ui, &self.data);
         Ok(())
     }
@@ -621,15 +670,29 @@ impl Library {
 pub fn bind_scenes(ui: &MainWindow, tx: &channel::Sender<Request>, library: Shared) {
     let weak = ui.as_weak();
     let sender = tx.downgrade();
+    let lib = library.clone();
     ui.on_scene_action(move |action, index| {
         let ui = weak.unwrap();
-        if let Err(e) = library
+        if let Err(e) = lib
             .lock()
             .unwrap()
             .scene(&ui, action, index as usize, &sender)
         {
             ui.set_scene_note(e.to_string().into());
         }
+    });
+    let weak = ui.as_weak();
+    let lib = library.clone();
+    ui.on_sync_scene_catalog(move || {
+        let ui = weak.unwrap();
+        let mut guard = lib.lock().unwrap();
+        let data = guard.data.clone();
+        guard.editor.sync_catalog(&ui, &data);
+    });
+    let weak = ui.as_weak();
+    ui.on_pick_scene_effect(move |index| {
+        let ui = weak.unwrap();
+        library.lock().unwrap().editor.pick_catalog(&ui, index);
     });
 }
 

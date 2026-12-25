@@ -36,6 +36,7 @@ fn entry(adapter: &str, name: Option<&str>, source: Observation) -> Candidate {
         services: Default::default(),
         service_data: Default::default(),
         manufacturer_data: Default::default(),
+        rssi: None,
     }
 }
 

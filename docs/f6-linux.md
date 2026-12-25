@@ -51,13 +51,20 @@ bcdDevice 8891). Model docelowy MELK-OA21 A1, firmware nieznany.
   11:03:15. Licznik udanych uśpień wzrósł z 0 do 1. HCI wskazał zamknięcie
   łącza na czas uśpienia. Po wybudzeniu system odtworzył połączenie LE,
   panel pokazał utratę sesji. Nie odtworzono poleceń.
-- **Powrót wyłącznie z panelu nie zadziałał.** Skan pokazał wpis z pamięci,
-  a próba połączenia dała „Urządzenie zajęte”. Zgodnie z ochroną
-  w [Bluetooth::prepare](../src/control.rs) aplikacja nie przejmuje
+- **Powrót wyłącznie z panelu nie zadziałał w wersji `397d043`.** Skan pokazał
+  wpis z pamięci, a próba połączenia dała „Urządzenie zajęte”. Zgodnie z ochroną
+  w [Bluetooth::prepare](../src/control.rs) aplikacja nie przejmowała
   połączenia zastanego w systemie. Po ręcznym rozłączeniu wyłącznie
   badanego OA21 w BlueZ kolejny skan wykazał 19 wystąpień nazwy w HCI.
   Bez restartu aplikacji udało się połączyć, włączyć, wysłać #AF00FF
   i wyłączyć. Operator potwierdził fiolet i wyłączenie.
+- **Ponowna próba 25.12.2026 (`0982b78`, Slint Software, `960×660 @ 100%`):**
+  po aktywnym sterowaniu (efekt #52, płynna regulacja szybkości w trybie
+  *Wysyłaj na żywo*) i uśpieniu komputera, po wybudzeniu panel zgłosił utratę
+  połączenia bez odtwarzania poleceń. Pojedyncze kliknięcie **Połącz**
+  w panelu LumaLink przywróciło gotowość GATT (`FFF0 / FFF3 · WithoutResponse`)
+  od razu, bez ręcznego użycia `bluetoothctl`. Zanonimizowany eksport raportu
+  z zakładki **Diagnostyka** potwierdził brak nazw własnych i adresów BLE.
 - Po zamknięciu panelu HCI potwierdził rozłączenie. Do izolowanej
   konfiguracji z zapisanym OA21 dodano testową scenę lokalną F6 Blue.
   Po restarcie LumaLink skan wykrył taśmę, zachował alias i pozwolił
