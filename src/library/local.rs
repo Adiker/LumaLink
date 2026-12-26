@@ -518,6 +518,7 @@ impl Library {
                             return Ok(());
                         }
                         next.scenes.remove(i);
+                        next.prune_automation_scenes();
                         0
                     }
                     Copy => {

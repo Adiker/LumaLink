@@ -166,6 +166,12 @@ export component MainWindow inherits Window {
     in property <bool> tray-active;
     callback toggle-tray(bool);
     callback hide-to-tray();
+    in-out property <bool> autostart;
+    callback toggle-autostart(bool);
+    in-out property <int> lock-hook-index;
+    in-out property <int> suspend-hook-index;
+    callback change-lock-hook(int);
+    callback change-suspend-hook(int);
     in property <bool> can-brightness: true;
     callback copy-diagnostics();
     in property <bool> can-white;
@@ -842,6 +848,28 @@ export component MainWindow inherits Window {
                                 if root.tray-active: Button {
                                     text: @tr("Hide to tray");
                                     clicked => { root.hide-to-tray(); }
+                                }
+                            }
+                            CheckBox {
+                                text: @tr("Start with system (in tray)");
+                                checked <=> root.autostart;
+                                toggled => { root.toggle-autostart(self.checked); }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: @tr("On lock:"); color: Palette.foreground; vertical-alignment: center; }
+                                ComboBox {
+                                    accessible-label: @tr("Action on screen lock");
+                                    model: [@tr("Do nothing"), @tr("Power off all"), @tr("Power on all")];
+                                    current-index <=> root.lock-hook-index;
+                                    selected(value) => { root.change-lock-hook(self.current-index); }
+                                }
+                                Text { text: @tr("On suspend:"); color: Palette.foreground; vertical-alignment: center; }
+                                ComboBox {
+                                    accessible-label: @tr("Action on suspend");
+                                    model: [@tr("Do nothing"), @tr("Power off all"), @tr("Power on all")];
+                                    current-index <=> root.suspend-hook-index;
+                                    selected(value) => { root.change-suspend-hook(self.current-index); }
                                 }
                             }
                             Text { text: @tr("History without names or addresses · newest events first"); color: Palette.foreground; wrap: word-wrap; }

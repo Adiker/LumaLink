@@ -2,16 +2,19 @@
 
 #[macro_use]
 mod i18n;
+mod autostart;
 #[cfg(feature = "budget")]
 mod budget;
 mod cli;
 mod config;
 mod control;
+mod desktop;
 mod groups;
 mod ipc;
 mod library;
 mod panel;
 mod scenes;
+mod scheduler;
 mod tray;
 use control::{Request, State, View};
 use lumalink::model::{Command, Mode, Percent, Rgb};
@@ -312,12 +315,14 @@ fn run_window(
             }
         });
     }
+    let schedule_notify = Arc::new(tokio::sync::Notify::new());
     {
         let shared = library.clone();
         let weak = ui.as_weak();
         let set_tray = set_tray.clone();
         let tray_slot = tray_slot.clone();
         let tx_import = tx.downgrade();
+        let schedule_notify = schedule_notify.clone();
         ui.on_import_config(move |path| {
             let ui = weak.unwrap();
             let imported = {
@@ -342,7 +347,44 @@ fn run_window(
                 if let Some(tx) = tx_import.upgrade() {
                     let _ = tx.try_send(Request::SetAdapter(adapter));
                 }
+                schedule_notify.notify_one();
             }
+        });
+    }
+    {
+        let shared = library.clone();
+        let weak = ui.as_weak();
+        ui.on_toggle_autostart(move |enabled| {
+            let ui = weak.unwrap();
+            match autostart::set_enabled(enabled) {
+                Ok(()) => shared.lock().unwrap().set_autostart(&ui, enabled),
+                Err(e) => {
+                    ui.set_autostart(!enabled);
+                    ui.set_notice(
+                        tr_format!(
+                            "Nie udało się zmienić autostartu: {e}",
+                            "Failed to update autostart: {e}"
+                        )
+                        .into(),
+                    );
+                }
+            }
+        });
+    }
+    {
+        let shared = library.clone();
+        let weak = ui.as_weak();
+        ui.on_change_lock_hook(move |index| {
+            let ui = weak.unwrap();
+            shared.lock().unwrap().set_lock_hook(&ui, index);
+        });
+    }
+    {
+        let shared = library.clone();
+        let weak = ui.as_weak();
+        ui.on_change_suspend_hook(move |index| {
+            let ui = weak.unwrap();
+            shared.lock().unwrap().set_suspend_hook(&ui, index);
         });
     }
     {
@@ -393,6 +435,77 @@ fn run_window(
         ipc::spawn_server(runtime.handle(), handler).ok()
     };
 
+    let desktop_watcher = if is_budget || cfg!(test) {
+        None
+    } else {
+        let lib_desk = library.clone();
+        let tx_desk = tx.downgrade();
+        Some(desktop::Watcher::start(runtime.handle(), move |event| {
+            let action = {
+                let lib = lib_desk.lock().unwrap();
+                let (hooks, _, _) = lib.automation_snapshot();
+                match event {
+                    desktop::DesktopEvent::Lock => hooks.on_lock,
+                    desktop::DesktopEvent::Unlock => hooks.on_unlock,
+                    desktop::DesktopEvent::Suspend => hooks.on_suspend,
+                }
+            };
+            if let Some(act) = action
+                && let Some(plays) = lib_desk.lock().unwrap().prepare_automation_action(act)
+                && let Some(tx) = tx_desk.upgrade()
+            {
+                let _ = tx.try_send(Request::Apply(plays));
+            }
+        }))
+    };
+
+    let schedule_stop = if is_budget || cfg!(test) {
+        None
+    } else {
+        let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let lib_sched = library.clone();
+        let tx_sched = tx.downgrade();
+        let notify = schedule_notify.clone();
+        runtime.handle().spawn(async move {
+            loop {
+                let next = {
+                    let lib = lib_sched.lock().unwrap();
+                    let (_, rules, location) = lib.automation_snapshot();
+                    scheduler::next_event(scheduler::local_now(), &rules, location)
+                };
+                match next {
+                    None => {
+                        tokio::select! {
+                            biased;
+                            _ = &mut stop_rx => break,
+                            _ = notify.notified() => continue,
+                        }
+                    }
+                    Some(ev) => {
+                        tokio::select! {
+                            biased;
+                            _ = &mut stop_rx => break,
+                            _ = notify.notified() => continue,
+                            _ = tokio::time::sleep(ev.wait) => {
+                                if let Some(plays) = lib_sched.lock().unwrap().prepare_automation_action(ev.action)
+                                    && let Some(tx) = tx_sched.upgrade()
+                                {
+                                    let _ = tx.try_send(Request::Apply(plays));
+                                }
+                                // Avoid double-triggering within the same second.
+                                tokio::select! {
+                                    _ = &mut stop_rx => break,
+                                    _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        Some(stop_tx)
+    };
+
     let tray_updates = tray_slot.clone();
     let worker = std::thread::Builder::new()
         .name("lumalink-ble".into())
@@ -409,6 +522,10 @@ fn run_window(
     } else {
         slint::run_event_loop_until_quit()
     };
+    if let Some(tx) = schedule_stop {
+        let _ = tx.send(());
+    }
+    drop(desktop_watcher);
     drop(ipc_server);
     tray_slot.lock().unwrap().take();
     drop(tx);

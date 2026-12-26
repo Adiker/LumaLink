@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use lumalink::{
-    model::{Candidate, DeviceId, DeviceRecord, Group, Output, Rgb, Scene},
+    model::{Candidate, DeviceId, DeviceRecord, Group, Output, Rgb, Scene, SceneId},
     protocol,
 };
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,79 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn all_days() -> u8 {
+    0x7F
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AutomationAction {
+    PowerAll { on: bool },
+    Scene { id: SceneId },
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopHooks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_lock: Option<AutomationAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_unlock: Option<AutomationAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_suspend: Option<AutomationAction>,
+}
+
+impl DesktopHooks {
+    pub fn is_default(&self) -> bool {
+        self.on_lock.is_none() && self.on_unlock.is_none() && self.on_suspend.is_none()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Location {
+    pub lat: f64,
+    pub lon: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SolarEvent {
+    Sunrise,
+    Sunset,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ScheduleTrigger {
+    FixedTime {
+        hour: u8,
+        minute: u8,
+    },
+    Solar {
+        event: SolarEvent,
+        #[serde(default)]
+        offset_min: i16,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleRule {
+    pub name: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Bitmask: bit 0 = Mon .. bit 6 = Sun (`0x7F` = every day).
+    #[serde(default = "all_days")]
+    pub days: u8,
+    pub trigger: ScheduleTrigger,
+    pub action: AutomationAction,
+}
+
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -42,6 +115,14 @@ pub struct Settings {
     pub live_control: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub minimize_to_tray: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub autostart: bool,
+    #[serde(default, skip_serializing_if = "DesktopHooks::is_default")]
+    pub desktop_hooks: DesktopHooks,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schedules: Vec<ScheduleRule>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_colors: Vec<Rgb>,
 }
@@ -190,6 +271,68 @@ impl Config {
                 "Too many saved recent colours.",
             )));
         }
+        if let Some(loc) = self.settings.location
+            && (!loc.lat.is_finite()
+                || !loc.lon.is_finite()
+                || !(-90.0..=90.0).contains(&loc.lat)
+                || !(-180.0..=180.0).contains(&loc.lon))
+        {
+            return Err(io::Error::other(crate::i18n::text(
+                "Nieprawidłowe współrzędne geograficzne.",
+                "Invalid geographic coordinates.",
+            )));
+        }
+        let check_action = |action: AutomationAction| -> io::Result<()> {
+            if let AutomationAction::Scene { id } = action
+                && !scene_ids.contains(&id)
+            {
+                return Err(io::Error::other(crate::i18n::text(
+                    "Reguła automatyzacji wskazuje nieistniejącą scenę.",
+                    "Automation rule references a missing scene.",
+                )));
+            }
+            Ok(())
+        };
+        for hook in [
+            self.settings.desktop_hooks.on_lock,
+            self.settings.desktop_hooks.on_unlock,
+            self.settings.desktop_hooks.on_suspend,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            check_action(hook)?;
+        }
+        for rule in &self.settings.schedules {
+            if !valid_text(&rule.name)
+                || rule.name.chars().count() > 64
+                || rule.days == 0
+                || rule.days > 0x7F
+            {
+                return Err(io::Error::other(crate::i18n::text(
+                    "Nieprawidłowa reguła harmonogramu.",
+                    "Invalid schedule rule.",
+                )));
+            }
+            match rule.trigger {
+                ScheduleTrigger::FixedTime { hour, minute } if hour >= 24 || minute >= 60 => {
+                    return Err(io::Error::other(crate::i18n::text(
+                        "Nieprawidłowa godzina w harmonogramie.",
+                        "Invalid schedule time.",
+                    )));
+                }
+                ScheduleTrigger::Solar { offset_min, .. }
+                    if !(-360..=360).contains(&offset_min) =>
+                {
+                    return Err(io::Error::other(crate::i18n::text(
+                        "Przesunięcie słoneczne musi mieścić się w ±360 min.",
+                        "Solar offset must be within ±360 minutes.",
+                    )));
+                }
+                _ => {}
+            }
+            check_action(rule.action)?;
+        }
         Ok(())
     }
 
@@ -290,12 +433,31 @@ impl Config {
             }
         }
         next.scenes = scenes;
+        next.prune_automation_scenes();
         if next.settings.selected == Some(id) {
             next.settings.selected = next.devices.first().map(DeviceRecord::id);
         }
         next.validate()?;
         *self = next;
         Ok(())
+    }
+
+    pub fn prune_automation_scenes(&mut self) {
+        let valid_scenes: HashSet<SceneId> = self.scenes.iter().map(|s| s.id).collect();
+        let prune = |slot: &mut Option<AutomationAction>| {
+            if let Some(AutomationAction::Scene { id }) = *slot
+                && !valid_scenes.contains(&id)
+            {
+                *slot = None;
+            }
+        };
+        prune(&mut self.settings.desktop_hooks.on_lock);
+        prune(&mut self.settings.desktop_hooks.on_unlock);
+        prune(&mut self.settings.desktop_hooks.on_suspend);
+        self.settings.schedules.retain(|r| match r.action {
+            AutomationAction::Scene { id } => valid_scenes.contains(&id),
+            AutomationAction::PowerAll { .. } => true,
+        });
     }
 
     pub fn push_recent_color(&mut self, rgb: Rgb) -> bool {
@@ -712,5 +874,55 @@ mod tests {
 
         assert!(Config::import_json(b"{\"version\":99}").is_err());
         assert!(Config::import_json(b"not json").is_err());
+    }
+
+    #[test]
+    fn automation_settings_validate_and_prune_deleted_scenes() {
+        let mut data = sample();
+        data.settings.autostart = true;
+        data.settings.location = Some(Location {
+            lat: 52.23,
+            lon: 21.01,
+        });
+        data.settings.desktop_hooks.on_lock = Some(AutomationAction::PowerAll { on: false });
+        data.settings.schedules.push(ScheduleRule {
+            name: "Evening".into(),
+            enabled: true,
+            days: 0x7F,
+            trigger: ScheduleTrigger::Solar {
+                event: SolarEvent::Sunset,
+                offset_min: -15,
+            },
+            action: AutomationAction::PowerAll { on: true },
+        });
+        assert!(data.validate().is_ok());
+
+        // Round-trip via JSON export/import preserves all P4.2 automation fields.
+        let json = data.export_json(false).unwrap();
+        let restored = Config::import_json(json.as_bytes()).unwrap();
+        assert_eq!(restored, data);
+
+        // Invalid latitude rejected.
+        let mut bad_loc = data.clone();
+        bad_loc.settings.location = Some(Location {
+            lat: 95.0,
+            lon: 0.0,
+        });
+        assert!(bad_loc.validate().is_err());
+
+        // Invalid fixed time rejected.
+        let mut bad_time = data.clone();
+        bad_time.settings.schedules[0].trigger = ScheduleTrigger::FixedTime {
+            hour: 25,
+            minute: 0,
+        };
+        assert!(bad_time.validate().is_err());
+
+        // Missing scene reference rejected.
+        let mut bad_scene = data.clone();
+        bad_scene.settings.desktop_hooks.on_suspend = Some(AutomationAction::Scene {
+            id: SceneId(std::num::NonZeroU128::new(999).unwrap()),
+        });
+        assert!(bad_scene.validate().is_err());
     }
 }

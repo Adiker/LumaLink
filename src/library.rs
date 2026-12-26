@@ -140,6 +140,75 @@ impl Library {
         }
     }
 
+    pub fn set_autostart(&mut self, ui: &MainWindow, enabled: bool) {
+        self.data.settings.autostart = enabled;
+        ui.set_autostart(enabled);
+        if !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
+    pub fn set_lock_hook(&mut self, ui: &MainWindow, index: i32) {
+        self.data.settings.desktop_hooks.on_lock = hook_from_index(index);
+        ui.set_lock_hook_index(index);
+        if !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
+    pub fn set_suspend_hook(&mut self, ui: &MainWindow, index: i32) {
+        self.data.settings.desktop_hooks.on_suspend = hook_from_index(index);
+        ui.set_suspend_hook_index(index);
+        if !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
+    pub fn automation_snapshot(
+        &self,
+    ) -> (
+        config::DesktopHooks,
+        Vec<config::ScheduleRule>,
+        Option<config::Location>,
+    ) {
+        (
+            self.data.settings.desktop_hooks.clone(),
+            self.data.settings.schedules.clone(),
+            self.data.settings.location,
+        )
+    }
+
+    pub fn prepare_automation_action(
+        &self,
+        action: config::AutomationAction,
+    ) -> Option<Vec<crate::scenes::Play>> {
+        match action {
+            config::AutomationAction::PowerAll { on } => {
+                if self.data.devices.is_empty() {
+                    return None;
+                }
+                let look = lumalink::model::Look {
+                    power: Some(on),
+                    ..Default::default()
+                };
+                let plays: Vec<_> = self
+                    .data
+                    .devices
+                    .iter()
+                    .map(|dev| {
+                        let target = self.rows.iter().find(|r| r.id == dev.id()).cloned();
+                        crate::scenes::Play::new(dev.id(), target, dev.binding.clone(), look)
+                    })
+                    .collect();
+                Some(plays)
+            }
+            config::AutomationAction::Scene { id } => {
+                let scene = self.data.scenes.iter().find(|s| s.id == id)?;
+                Some(crate::scenes::prepare(&self.data, &self.rows, scene))
+            }
+        }
+    }
+
     pub fn apply_language(&mut self, ui: &MainWindow, index: i32) {
         let language = crate::i18n::Language::from_index(index);
         language.apply(ui);
@@ -177,6 +246,11 @@ impl Library {
                 ui.set_theme_index(self.data.settings.theme as i32);
                 ui.set_live_control(self.data.settings.live_control);
                 ui.set_minimize_to_tray(self.data.settings.minimize_to_tray);
+                ui.set_autostart(self.data.settings.autostart);
+                ui.set_lock_hook_index(hook_to_index(self.data.settings.desktop_hooks.on_lock));
+                ui.set_suspend_hook_index(hook_to_index(
+                    self.data.settings.desktop_hooks.on_suspend,
+                ));
                 crate::panel::document_labels(ui);
                 self.render_recent(ui);
                 self.render_adapters(ui);
@@ -685,6 +759,9 @@ pub fn start(
     ui.set_theme_index(data.settings.theme as i32);
     ui.set_live_control(data.settings.live_control);
     ui.set_minimize_to_tray(data.settings.minimize_to_tray);
+    ui.set_autostart(data.settings.autostart);
+    ui.set_lock_hook_index(hook_to_index(data.settings.desktop_hooks.on_lock));
+    ui.set_suspend_hook_index(hook_to_index(data.settings.desktop_hooks.on_suspend));
     ui.set_backup_path(
         config::default_backup_path()
             .to_string_lossy()
@@ -892,6 +969,22 @@ pub fn start(
     let weak = ui.as_weak();
     ui.on_retry_save(move || shared.lock().unwrap().save(&weak.unwrap()));
     Ok((library, Writer { tx, worker }))
+}
+
+fn hook_to_index(action: Option<config::AutomationAction>) -> i32 {
+    match action {
+        Some(config::AutomationAction::PowerAll { on: false }) => 1,
+        Some(config::AutomationAction::PowerAll { on: true }) => 2,
+        _ => 0,
+    }
+}
+
+fn hook_from_index(index: i32) -> Option<config::AutomationAction> {
+    match index {
+        1 => Some(config::AutomationAction::PowerAll { on: false }),
+        2 => Some(config::AutomationAction::PowerAll { on: true }),
+        _ => None,
+    }
 }
 
 #[test]

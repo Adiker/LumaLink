@@ -692,3 +692,35 @@ msgstr "Minimalizuj do zasobnika przy zamknięciu"
 msgctxt "MainWindow"
 msgid "Hide to tray"
 msgstr "Schowaj do zasobnika"
+
+msgctxt "MainWindow"
+msgid "Start with system (in tray)"
+msgstr "Uruchamiaj z systemem (w zasobniku)"
+
+msgctxt "MainWindow"
+msgid "On lock:"
+msgstr "Blokada ekranu:"
+
+msgctxt "MainWindow"
+msgid "Action on screen lock"
+msgstr "Akcja przy blokadzie ekranu"
+
+msgctxt "MainWindow"
+msgid "On suspend:"
+msgstr "Uśpienie:"
+
+msgctxt "MainWindow"
+msgid "Action on suspend"
+msgstr "Akcja przed uśpieniem"
+
+msgctxt "MainWindow"
+msgid "Do nothing"
+msgstr "Bez akcji"
+
+msgctxt "MainWindow"
+msgid "Power off all"
+msgstr "Wyłącz wszystkie"
+
+msgctxt "MainWindow"
+msgid "Power on all"
+msgstr "Włącz wszystkie"
