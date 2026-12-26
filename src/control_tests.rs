@@ -938,6 +938,7 @@ fn recent_colors_and_live_control_persist_in_v5_config() {
 struct StreamBackend {
     trace: Trace,
     located_targets: Arc<Mutex<Vec<Binding>>>,
+    expect_writes: usize,
 }
 
 impl Backend for StreamBackend {
@@ -969,9 +970,12 @@ impl Backend for StreamBackend {
                 write_without_response: true,
             }],
         };
-        let steps = [Phase::Connect, Phase::Discover, Phase::Disconnect]
-            .into_iter()
-            .map(|p| Step(p, Duration::ZERO, Ok(())));
+        let mut phases = vec![Phase::Connect, Phase::Discover];
+        for _ in 0..self.expect_writes {
+            phases.push(Phase::Write);
+        }
+        phases.push(Phase::Disconnect);
+        let steps = phases.into_iter().map(|p| Step(p, Duration::ZERO, Ok(())));
         Ok((
             MockLink::new(self.trace.clone(), c.binding.clone(), vec![gatt], steps),
             pending(),
@@ -986,6 +990,7 @@ async fn streaming_scan_and_connect_saved_early_exit_work() {
     let backend = StreamBackend {
         trace: trace.clone(),
         located_targets: located.clone(),
+        expect_writes: 0,
     };
     let (tx, rx) = mpsc::channel(16);
     let (vtx, mut vrx) = mpsc::unbounded_channel();
@@ -1045,5 +1050,74 @@ async fn streaming_scan_and_connect_saved_early_exit_work() {
             .iter()
             .any(|r| matches!(r.action, Action::Write(..)))
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn sleep_timer_powers_off_and_supports_cancellation() {
+    let trace = Trace::new();
+    let backend = StreamBackend {
+        trace: trace.clone(),
+        located_targets: Arc::new(Mutex::new(Vec::new())),
+        expect_writes: 1,
+    };
+    let (tx, rx) = mpsc::channel(16);
+    let (vtx, mut vrx) = mpsc::unbounded_channel();
+    let task = tokio::spawn(run(backend, rx, move |v| {
+        let _ = vtx.send(v);
+    }));
+    let mut wait = async |cond: fn(&View) -> bool| {
+        while let Some(v) = vrx.recv().await {
+            if cond(&v) {
+                return v;
+            }
+        }
+        panic!("view channel closed before condition matched");
+    };
+
+    tx.send(Request::Scan).await.unwrap();
+    wait(|v| v.state == State::Idle && !v.devices.is_empty()).await;
+
+    let id = config::fresh_id();
+    tx.send(Request::Connect(0, id)).await.unwrap();
+    wait(|v| v.state == State::Ready).await;
+
+    // Set a 30-minute timer, then cancel it before expiry.
+    tx.send(Request::SetSleepTimer(Some(1800))).await.unwrap();
+    wait(|v| v.sleep_active).await;
+    tx.send(Request::SetSleepTimer(None)).await.unwrap();
+    wait(|v| !v.sleep_active).await;
+    tokio::time::advance(Duration::from_secs(1900)).await;
+    tokio::task::yield_now().await;
+    assert!(
+        !trace
+            .snapshot()
+            .iter()
+            .any(|r| matches!(r.action, Action::Write(..))),
+        "cancelled sleep timer must not send Power(false)"
+    );
+
+    // Now set a 60-second timer and let it expire.
+    tx.send(Request::SetSleepTimer(Some(60))).await.unwrap();
+    wait(|v| v.sleep_active).await;
+    tokio::time::advance(Duration::from_secs(61)).await;
+    wait(|v| !v.sleep_active).await;
+
+    tx.send(Request::Stop).await.unwrap();
+    wait(|v| v.state == State::Idle).await;
+    drop(tx);
+    task.await.unwrap();
+
+    // Verify Power(false) frame (opcode 0x04 with off payload) was written.
+    let writes: Vec<Vec<u8>> = trace
+        .snapshot()
+        .into_iter()
+        .filter_map(|r| match r.action {
+            Action::Write(_, bytes, _) => Some(bytes),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0][2], 0x04);
+    assert_eq!(writes[0][3], 0x00);
 }
 mod local_scenes;

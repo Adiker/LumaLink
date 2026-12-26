@@ -4,17 +4,22 @@
 mod i18n;
 #[cfg(feature = "budget")]
 mod budget;
+mod cli;
 mod config;
 mod control;
 mod groups;
 mod library;
 mod panel;
 mod scenes;
+mod tray;
 use control::{Request, State, View};
 use lumalink::model::{Command, Mode, Percent, Rgb};
 use serde_json as _;
 use slint::{ComponentHandle, Model};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use tokio::sync::mpsc;
 
 slint::include_modules!();
@@ -34,6 +39,14 @@ const RENDERER: &str = if cfg!(feature = "femtovg") {
 fn main() -> Result<(), slint::PlatformError> {
     if std::env::args_os().nth(1).as_deref() == Some("--version".as_ref()) {
         println!("LumaLink {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if std::env::args_os().nth(1).as_deref() == Some("ctl".as_ref()) {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        let code = cli::run(&args);
+        if code != std::process::ExitCode::SUCCESS {
+            std::process::exit(1);
+        }
         return Ok(());
     }
 
@@ -164,13 +177,138 @@ fn run_window(
         };
         ui.set_notice(msg.into());
     });
+    let tray_slot: Arc<Mutex<Option<tray::Tray>>> = Arc::new(Mutex::new(None));
+    let window_visible = Arc::new(AtomicBool::new(true));
+    let quitting = Arc::new(AtomicBool::new(false));
+    let is_budget = std::env::args_os().nth(1).as_deref() == Some("--budget".as_ref());
+    let start_in_tray = std::env::args_os().any(|a| a == "--tray");
+
+    let set_tray = {
+        let tray_slot = tray_slot.clone();
+        let window_visible = window_visible.clone();
+        let quitting = quitting.clone();
+        let weak = ui.as_weak();
+        move |ui: &MainWindow, enable: bool| {
+            let mut slot = tray_slot.lock().unwrap();
+            if !enable {
+                slot.take();
+                ui.set_tray_active(false);
+                return;
+            }
+            if slot.is_some() {
+                ui.set_tray_active(true);
+                return;
+            }
+            let weak_cb = weak.clone();
+            let vis_cb = window_visible.clone();
+            let quit_cb = quitting.clone();
+            match tray::Tray::start(move |action| {
+                let weak_cb = weak_cb.clone();
+                let vis_cb = vis_cb.clone();
+                let quit_cb = quit_cb.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = weak_cb.upgrade() else { return };
+                    match action {
+                        tray::TrayAction::ToggleWindow => {
+                            if vis_cb.load(Ordering::Relaxed) {
+                                if ui.hide().is_ok() {
+                                    vis_cb.store(false, Ordering::Relaxed);
+                                }
+                            } else if ui.show().is_ok() {
+                                vis_cb.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        tray::TrayAction::Power(on) => ui.invoke_power(on),
+                        tray::TrayAction::Quit => {
+                            quit_cb.store(true, Ordering::Relaxed);
+                            let _ = ui.hide();
+                            let _ = slint::quit_event_loop();
+                        }
+                    }
+                });
+            }) {
+                Ok(t) => {
+                    *slot = Some(t);
+                    ui.set_tray_active(true);
+                }
+                Err(e) => {
+                    ui.set_tray_active(false);
+                    ui.set_notice(
+                        tr_format!(
+                            "Zasobnik systemowy niedostępny: {e}",
+                            "System tray unavailable: {e}"
+                        )
+                        .into(),
+                    );
+                }
+            }
+        }
+    };
+
+    if !is_budget && (library.lock().unwrap().minimize_to_tray() || start_in_tray) {
+        set_tray(ui, true);
+        if start_in_tray && ui.get_tray_active() && ui.hide().is_ok() {
+            window_visible.store(false, Ordering::Relaxed);
+        }
+    }
+
+    {
+        let shared = library.clone();
+        let weak = ui.as_weak();
+        let set_tray = set_tray.clone();
+        ui.on_toggle_tray(move |enabled| {
+            let ui = weak.unwrap();
+            shared.lock().unwrap().set_minimize_to_tray(&ui, enabled);
+            set_tray(&ui, enabled);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let vis = window_visible.clone();
+        ui.on_hide_to_tray(move || {
+            let ui = weak.unwrap();
+            if ui.get_tray_active() && ui.hide().is_ok() {
+                vis.store(false, Ordering::Relaxed);
+            }
+        });
+    }
+    {
+        let quit = quitting.clone();
+        ui.on_close_requested(move || {
+            quit.store(true, Ordering::Relaxed);
+            let _ = slint::quit_event_loop();
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let vis = window_visible.clone();
+        let quit = quitting.clone();
+        ui.window().on_close_requested(move || {
+            if let Some(ui) = weak.upgrade()
+                && !quit.load(Ordering::Relaxed)
+                && ui.get_tray_active()
+                && ui.get_minimize_to_tray()
+            {
+                vis.store(false, Ordering::Relaxed);
+                return slint::CloseRequestResponse::HideWindow;
+            }
+            let _ = slint::quit_event_loop();
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+
     let worker = std::thread::Builder::new()
         .name("lumalink-ble".into())
         .spawn(move || {
             runtime.block_on(control::run(backend, rx, updates(handle, library, history)));
         })
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
-    let result = slint::run_event_loop();
+    let result = if is_budget {
+        slint::run_event_loop()
+    } else {
+        slint::run_event_loop_until_quit()
+    };
+    tray_slot.lock().unwrap().take();
     drop(tx);
     worker.join().map_err(|_| {
         slint::PlatformError::Other(
@@ -190,7 +328,10 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
         let (Some(tx), Some(ui)) = (sender.upgrade(), weak.upgrade()) else {
             return;
         };
-        let transition = !matches!(request, Request::Send(_) | Request::SetAdapter(_));
+        let transition = !matches!(
+            request,
+            Request::Send(_) | Request::SetAdapter(_) | Request::SetSleepTimer(_)
+        );
         let request = match request {
             Request::Send(command) if ui.get_multi() => {
                 let ids = shared.lock().unwrap().selected_ids();
@@ -300,6 +441,14 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
         f(Request::SetAdapter(next));
     });
     let f = send.clone();
+    ui.on_set_sleep_timer(move |minutes| {
+        if minutes <= 0 {
+            f(Request::SetSleepTimer(None));
+        } else {
+            f(Request::SetSleepTimer(Some(minutes as u64 * 60)));
+        }
+    });
+    let f = send.clone();
     ui.on_stop(move || f(Request::Stop));
     let f = send.clone();
     ui.on_power(move |on| f(Request::Send(Command::Power(on))));
@@ -377,6 +526,7 @@ fn updates(
             ui.set_ready(view.state == State::Ready);
             ui.set_closing(view.state == State::Closing);
             ui.set_busy_reset(view.busy_reset);
+            ui.set_sleep_active(view.sleep_active);
             ui.set_gatt_target(
                 view.gatt_target
                     .map(lumalink::protocol::GattTarget::label)

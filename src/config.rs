@@ -40,6 +40,8 @@ pub struct Settings {
     pub adapter: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub live_control: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub minimize_to_tray: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_colors: Vec<Rgb>,
 }
@@ -340,6 +342,87 @@ fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+fn decode(bytes: &[u8]) -> io::Result<(Config, bool)> {
+    let (config, migrate) = match serde_json::from_slice::<Header>(bytes)?.version {
+        4 | VERSION => {
+            let doc = serde_json::from_slice::<Document>(bytes)?;
+            (doc.config, doc.version != VERSION)
+        }
+        2 => {
+            let old = serde_json::from_slice::<Previous<V2Data>>(bytes)?.config;
+            (
+                Config {
+                    settings: old.settings,
+                    devices: old.devices,
+                    ..Default::default()
+                },
+                true,
+            )
+        }
+        3 => {
+            let old = serde_json::from_slice::<Previous<V3Data>>(bytes)?.config;
+            (
+                Config {
+                    settings: old.settings,
+                    devices: old.devices,
+                    groups: old.groups,
+                    scenes: vec![],
+                },
+                true,
+            )
+        }
+        1 => {
+            let old = serde_json::from_slice::<Legacy>(bytes)?;
+            debug_assert_eq!(old.version, 1);
+            (
+                Config {
+                    devices: old.devices,
+                    ..Config::default()
+                },
+                true,
+            )
+        }
+        _ => {
+            return Err(io::Error::other(crate::i18n::text(
+                "Nieobsługiwana wersja konfiguracji.",
+                "Unsupported configuration version.",
+            )));
+        }
+    };
+    config.validate()?;
+    Ok((config, migrate))
+}
+
+pub fn default_backup_path() -> PathBuf {
+    env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(env::temp_dir)
+        .join("lumalink-backup.json")
+}
+
+impl Config {
+    pub fn export_json(&self, strip_bindings: bool) -> io::Result<String> {
+        let mut copy = self.clone();
+        if strip_bindings {
+            copy.settings.adapter = None;
+            for device in &mut copy.devices {
+                device.binding = None;
+            }
+        }
+        copy.validate()?;
+        serde_json::to_string_pretty(&Document {
+            version: VERSION,
+            config: copy,
+        })
+        .map_err(io::Error::other)
+    }
+
+    pub fn import_json(bytes: &[u8]) -> io::Result<Self> {
+        decode(bytes).map(|(config, _)| config)
+    }
+}
+
 // One writer owns the last bytes read or successfully committed.
 pub struct Store {
     path: PathBuf,
@@ -350,52 +433,10 @@ pub struct Store {
 impl Store {
     pub fn open(path: PathBuf) -> io::Result<(Self, Config)> {
         let original = read(&path)?;
-        let mut migrate = false;
-        let config = match &original {
-            None => Config::default(),
-            Some(bytes) => match serde_json::from_slice::<Header>(bytes)?.version {
-                4 | VERSION => {
-                    let doc = serde_json::from_slice::<Document>(bytes)?;
-                    migrate = doc.version != VERSION;
-                    doc.config
-                }
-                2 => {
-                    let old = serde_json::from_slice::<Previous<V2Data>>(bytes)?.config;
-                    migrate = true;
-                    Config {
-                        settings: old.settings,
-                        devices: old.devices,
-                        ..Default::default()
-                    }
-                }
-                3 => {
-                    let old = serde_json::from_slice::<Previous<V3Data>>(bytes)?.config;
-                    migrate = true;
-                    Config {
-                        settings: old.settings,
-                        devices: old.devices,
-                        groups: old.groups,
-                        scenes: vec![],
-                    }
-                }
-                1 => {
-                    let old = serde_json::from_slice::<Legacy>(bytes)?;
-                    debug_assert_eq!(old.version, 1);
-                    migrate = true;
-                    Config {
-                        devices: old.devices,
-                        ..Config::default()
-                    }
-                }
-                _ => {
-                    return Err(io::Error::other(crate::i18n::text(
-                        "Nieobsługiwana wersja konfiguracji.",
-                        "Unsupported configuration version.",
-                    )));
-                }
-            },
+        let (config, migrate) = match &original {
+            None => (Config::default(), false),
+            Some(bytes) => decode(bytes)?,
         };
-        config.validate()?;
         Ok((
             Self {
                 path,
@@ -648,5 +689,28 @@ mod tests {
         fs::write(&path, b"{\"version\":99}").unwrap();
         assert!(store.save(&data).is_err());
         assert_eq!(fs::read(path).unwrap(), b"{\"version\":99}");
+    }
+
+    #[test]
+    fn export_and_import_round_trip_with_and_without_stripping_bindings() {
+        let mut data = sample();
+        data.settings.adapter = Some("hci0".into());
+        data.settings.minimize_to_tray = true;
+
+        let full_json = data.export_json(false).unwrap();
+        let full_back = Config::import_json(full_json.as_bytes()).unwrap();
+        assert_eq!(full_back, data);
+
+        let stripped_json = data.export_json(true).unwrap();
+        let stripped = Config::import_json(stripped_json.as_bytes()).unwrap();
+        assert_eq!(stripped.settings.adapter, None);
+        assert!(stripped.devices.iter().all(|d| d.binding.is_none()));
+        assert_eq!(stripped.devices.len(), data.devices.len());
+        assert_eq!(stripped.groups, data.groups);
+        assert_eq!(stripped.scenes, data.scenes);
+        assert!(stripped.settings.minimize_to_tray);
+
+        assert!(Config::import_json(b"{\"version\":99}").is_err());
+        assert!(Config::import_json(b"not json").is_err());
     }
 }

@@ -47,6 +47,17 @@ impl Library {
         self.data.settings.adapter.clone()
     }
 
+    pub fn minimize_to_tray(&self) -> bool {
+        self.data.settings.minimize_to_tray
+    }
+
+    pub fn set_minimize_to_tray(&mut self, ui: &MainWindow, enabled: bool) {
+        self.data.settings.minimize_to_tray = enabled;
+        if !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
     pub fn remember_recent_color(&mut self, ui: &MainWindow, rgb: Rgb) {
         let changed = self.data.push_recent_color(rgb);
         self.render_recent(ui);
@@ -534,6 +545,13 @@ pub fn start(
     data.settings.language.apply(ui);
     ui.set_theme_index(data.settings.theme as i32);
     ui.set_live_control(data.settings.live_control);
+    ui.set_minimize_to_tray(data.settings.minimize_to_tray);
+    ui.set_backup_path(
+        config::default_backup_path()
+            .to_string_lossy()
+            .into_owned()
+            .into(),
+    );
     let mut library = Library {
         editor: Default::default(),
         rows: vec![],
@@ -719,6 +737,63 @@ pub fn start(
                 lib.save(&ui);
             }
             Err(e) => ui.set_notice(e.to_string().into()),
+        }
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_export_config(move |path, strip_bindings| {
+        let ui = weak.unwrap();
+        let target = PathBuf::from(path.trim());
+        if target.as_os_str().is_empty() {
+            return;
+        }
+        let lib = shared.lock().unwrap();
+        let result = lib.data.export_json(strip_bindings).and_then(|json| {
+            if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&target, json)
+        });
+        match result {
+            Ok(()) => ui.set_notice(
+                tr_format!("Wyeksportowano konfigurację.", "Configuration exported.").into(),
+            ),
+            Err(e) => ui.set_notice(tr_format!("Błąd eksportu. {e}", "Export failed. {e}").into()),
+        }
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_import_config(move |path| {
+        let ui = weak.unwrap();
+        if ui.get_read_only() || !ui.get_idle() {
+            return;
+        }
+        let target = PathBuf::from(path.trim());
+        if target.as_os_str().is_empty() {
+            return;
+        }
+        let imported = std::fs::read(&target).and_then(|bytes| Config::import_json(&bytes));
+        match imported {
+            Ok(config) => {
+                let mut lib = shared.lock().unwrap();
+                lib.data = config;
+                lib.data.settings.language.apply(&ui);
+                ui.set_theme_index(lib.data.settings.theme as i32);
+                ui.set_live_control(lib.data.settings.live_control);
+                ui.set_minimize_to_tray(lib.data.settings.minimize_to_tray);
+                crate::panel::document_labels(&ui);
+                lib.render_recent(&ui);
+                lib.render_adapters(&ui);
+                let data = lib.data.clone();
+                lib.editor.load(&ui, &data, 0);
+                lib.refresh(&ui);
+                lib.rebuild(&ui);
+                lib.save(&ui);
+                ui.set_notice(
+                    tr_format!("Zaimportowano konfigurację.", "Configuration imported.").into(),
+                );
+            }
+            Err(e) => ui.set_notice(tr_format!("Błąd importu. {e}", "Import failed. {e}").into()),
         }
     });
     let shared = library.clone();

@@ -36,6 +36,7 @@ pub enum Request {
     ForceConnect(usize, DeviceId),
     SetAdapter(Option<String>),
     RefreshAdapters,
+    SetSleepTimer(Option<u64>),
     Stop,
     Send(Command),
 }
@@ -66,6 +67,7 @@ pub struct View {
     pub busy_reset: bool,
     pub adapters: Option<Vec<AdapterInfo>>,
     pub gatt_target: Option<protocol::GattTarget>,
+    pub sleep_active: bool,
 }
 
 pub trait Backend {
@@ -356,6 +358,7 @@ pub async fn run(
                     busy_reset: false,
                     adapters: None,
                     gatt_target: None,
+                    sleep_active: false,
                 });
                 let mut interrupt_req: Option<Request> = None;
                 let result = backend
@@ -383,6 +386,7 @@ pub async fn run(
                                     busy_reset: false,
                                     adapters: None,
                                     gatt_target: None,
+                                    sleep_active: false,
                                 });
                             }
                         },
@@ -442,6 +446,7 @@ pub async fn run(
             busy_reset,
             adapters,
             gatt_target: None,
+            sleep_active: false,
         });
     }
 }
