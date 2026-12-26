@@ -234,6 +234,15 @@ export component MainWindow inherits Window {
     callback close-requested();
     private property <float> scale: 1px / 1phx;
 
+    // Workaround for softbuffer 0.4.8 Wayland backend not resetting buffer age on resize:
+    // keep a full-window item dependent on physical dimensions so scale/size changes mark
+    // the entire surface dirty across both swapped buffers.
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: root.width / 1phx < 0 || root.height / 1phx < 0 || root.scale < 0 ? #000000 : transparent;
+    }
+
     forward-focus: keys;
     keys := FocusScope {
         width: parent.width; height: parent.height;
