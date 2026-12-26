@@ -29,21 +29,24 @@ The language selector and OLED theme are available from version 0.2.0.
 - **Colour and brightness** — pick a colour, enter a hex value like `#FF7020` or adjust brightness separately. Compatible controllers also offer white and colour temperature controls.
 - **Effects** — search by name or ID, set the speed or use the controller’s built-in microphone to react to sound.
 - **Groups** — select several strips and send the same command to all of them. The panel shows the controls they share.
-- **Local scenes** — dim the desk light, turn off the shelf and start an effect behind the monitor in one action. LumaLink saves devices, groups and scenes on your computer.
+- **Local scenes** — dim the desk light, turn off the shelf and start an effect behind the monitor in one action. LumaLink saves devices, groups and scenes on your computer, with JSON backup and import.
+- **Automation and tray** — schedule a sleep timer, minimize to the system tray (or start hidden with `--tray`), and trigger lights or scenes from scripts and shortcuts via the headless CLI (`lumalink ctl`).
 
 ## Compatible controllers
 
-Support for the **FFF0** profile is experimental. LumaLink checks the Bluetooth
-name, then looks for a writable **FFF3** characteristic in the **FFF0** service.
+BLE protocol support is experimental. LumaLink checks the Bluetooth name and
+verifies the matching writable GATT characteristic before enabling controls.
 
-| Family | Bluetooth name starts with | Effects | Built-in scenes |
-|---|---|---:|---:|
-| MELK | `MELK-` | 213 | 28 |
-| Lotus | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
+| Family | Protocol (GATT) | Bluetooth name starts with | Effects | Built-in scenes |
+|---|---|---|---:|---:|
+| MELK | FFF0 / FFF3 | `MELK-` | 213 | 28 |
+| Lotus | FFF0 / FFF3 | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
+| Triones / HappyLighting | FFD5 / FFD9 | `Triones-`, `Triones+`, `QHM-`, `LEDBlue-` | 20 | — |
+| Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` | 20 | — |
 
 The table lists the app’s catalogues. [Hardware tests](docs/f6.md) cover one
-**MELK-OA21 A1 on Linux**. Lotus, physical BLE on Windows and multi-controller
-groups still need hardware testing.
+**MELK-OA21 A1 on Linux**. Lotus, Triones, Magic Home, physical BLE on Windows
+and multi-controller groups still need hardware testing.
 
 ## Installation
 
@@ -86,7 +89,9 @@ cargo test --locked
 
 The default build uses software rendering. For FemtoVG with OpenGL, run
 `cargo run --release --locked --no-default-features --features femtovg`.
-Pass `-- --version` to print the version or `-- --probe` to test the UI without Bluetooth.
+Pass `-- --version` to print the version, `-- --tray` to start hidden in the
+system tray, `-- --probe` to test the UI without Bluetooth, or `lumalink ctl --help`
+for headless CLI control (`list`, `scene`, `power`, `rgb`, `brightness`).
 
 ## Further reading
 

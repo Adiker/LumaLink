@@ -252,8 +252,8 @@ pub(super) fn explain(e: Error) -> String {
             "Device unavailable. Scan again.",
         ),
         Error::ProfileMismatch => crate::i18n::text(
-            "Brak zapisywalnego FFF3 w usłudze FFF0. Wybierz zgodny kontroler.",
-            "No writable FFF3 in service FFF0. Select a compatible controller.",
+            "Brak zgodnej zapisywalnej charakterystyki GATT. Wybierz obsługiwany kontroler.",
+            "No compatible writable GATT characteristic found. Select a supported controller.",
         ),
         Error::Disconnected => crate::i18n::text(
             "Utracono połączenie. Możesz połączyć ponownie.",
@@ -378,8 +378,8 @@ pub async fn run(
                                     reports: vec![],
                                     state: State::Scanning,
                                     message: tr_format!(
-                                        "Szukam… znaleziono urządzeń fff0: {}.",
-                                        "Scanning… FFF0 devices found: {}.",
+                                        "Szukam… znaleziono zgodnych urządzeń: {}.",
+                                        "Scanning… compatible devices found: {}.",
                                         candidates.len()
                                     ),
                                     devices: candidates.clone(),
@@ -405,14 +405,14 @@ pub async fn run(
                         candidates = Arc::new(sort_recognized(found));
                         if candidates.is_empty() {
                             crate::i18n::text(
-                                "Nie znaleziono urządzeń fff0. Sprawdź zasilanie i zasięg.",
-                                "No FFF0 devices found. Check power and range.",
+                                "Nie znaleziono zgodnych urządzeń. Sprawdź zasilanie i zasięg.",
+                                "No compatible devices found. Check power and range.",
                             )
                             .into()
                         } else {
                             tr_format!(
-                                "Znaleziono urządzeń fff0: {}. Wybierz urządzenie.",
-                                "FFF0 devices found: {}. Select a device.",
+                                "Znaleziono zgodnych urządzeń: {}. Wybierz urządzenie.",
+                                "Compatible devices found: {}. Select a device.",
                                 candidates.len()
                             )
                         }

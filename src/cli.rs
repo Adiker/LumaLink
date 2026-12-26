@@ -8,7 +8,9 @@ use crate::config::{self, Config, Store};
 use crate::control::{Backend, Bluetooth};
 use lumalink::{
     app::session::Session,
-    model::{Binding, DeviceId, Look, Mode, OperationId, Outcome, Percent, Rgb, SessionState},
+    model::{
+        Binding, DeviceId, Look, Mode, OperationId, Outcome, Output, Percent, Rgb, SessionState,
+    },
     protocol,
 };
 use std::{path::PathBuf, process::ExitCode};
@@ -24,6 +26,7 @@ pub enum TargetSelector {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Help,
+    Version,
     List {
         json: bool,
     },
@@ -60,6 +63,7 @@ Usage:
   lumalink ctl [--config PATH] power <on|off> (--device NAME | --group NAME | --all)
   lumalink ctl [--config PATH] rgb <#RRGGBB> [--brightness 0-100] (--device NAME | --group NAME | --all)
   lumalink ctl [--config PATH] brightness <0-100> (--device NAME | --group NAME | --all)
+  lumalink ctl --version
   lumalink ctl --help";
 
 fn parse_hex(input: &str) -> Result<Rgb, String> {
@@ -144,6 +148,12 @@ pub fn parse_args(raw: &[String]) -> Result<Invocation, String> {
         return Ok(Invocation {
             config,
             action: Action::Help,
+        });
+    }
+    if matches!(rest[0].as_str(), "--version" | "-V" | "version") {
+        return Ok(Invocation {
+            config,
+            action: Action::Version,
         });
     }
     let action = match rest[0].as_str() {
@@ -255,6 +265,16 @@ pub fn resolve_targets(
             .binding
             .clone()
             .ok_or_else(|| format!("Saved device '{}' has no Bluetooth binding.", dev.alias))?;
+        if let (Some(hint), Some(ble_name)) = (&dev.profile_hint, dev.last_ble_name.as_deref())
+            && let Some(profile) = protocol::profile_for(hint.driver, ble_name)
+            && let Err(err) = profile.validate(Output::Main, &look)
+        {
+            return Err(format!(
+                "Command incompatible with '{}' ({}): {err:?}.",
+                dev.alias,
+                protocol::driver_name(hint.driver)
+            ));
+        }
         out.push(ResolvedTarget {
             id,
             alias: dev.alias.clone(),
@@ -298,6 +318,7 @@ pub fn format_list(cfg: &Config, json: bool) -> String {
         return serde_json::to_string_pretty(&serde_json::json!({
             "devices": cfg.devices.iter().map(|d| serde_json::json!({
                 "alias": d.alias,
+                "driver": d.profile_hint.as_ref().map(|k| protocol::driver_name(k.driver)),
                 "bound": d.binding.is_some(),
             })).collect::<Vec<_>>(),
             "groups": cfg.groups.iter().map(|g| serde_json::json!({
@@ -322,7 +343,14 @@ pub fn format_list(cfg: &Config, json: bool) -> String {
             } else {
                 "unbound"
             };
-            out.push_str(&format!("  - {} ({state})\n", d.alias));
+            match d.profile_hint.as_ref() {
+                Some(hint) => out.push_str(&format!(
+                    "  - {} ({}, {state})\n",
+                    d.alias,
+                    protocol::driver_name(hint.driver)
+                )),
+                None => out.push_str(&format!("  - {} ({state})\n", d.alias)),
+            }
         }
     }
     out.push_str("Groups:\n");
@@ -454,6 +482,10 @@ pub fn run(args: &[String]) -> ExitCode {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
+    if matches!(invocation.action, Action::Version) {
+        println!("LumaLink {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     let path = match invocation.config {
         Some(p) => p,
         None => match config::path() {
@@ -506,7 +538,7 @@ pub fn run(args: &[String]) -> ExitCode {
                 ..Default::default()
             },
         ),
-        Action::Help | Action::List { .. } => unreachable!(),
+        Action::Help | Action::Version | Action::List { .. } => unreachable!(),
     };
     let targets = match targets {
         Ok(t) => t,
@@ -655,10 +687,61 @@ mod tests {
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].look.power, Some(true));
         let txt = format_list(&cfg, false);
-        assert!(txt.contains("Biurko (bound)"));
+        assert!(txt.contains("Biurko (fff0, bound)"));
         assert!(txt.contains("Pokój (1 targets)"));
         assert!(txt.contains("Wieczór (1 targets)"));
         let js: serde_json::Value = serde_json::from_str(&format_list(&cfg, true)).unwrap();
         assert_eq!(js["devices"][0]["alias"], "Biurko");
+        assert_eq!(js["devices"][0]["driver"], "fff0");
+    }
+
+    #[test]
+    fn cli_validates_profile_capabilities_and_version_flag() {
+        assert_eq!(
+            parse_args(&sv(&["--version"])).unwrap().action,
+            Action::Version
+        );
+        let mut cfg = Config::default();
+        let triones = groups::tests::lamp("dev-tr", "Triones-1234");
+        let magic = groups::tests::lamp("dev-mh", "LEDnet5678");
+        cfg.remember(&triones, "Tasma", None).unwrap();
+        cfg.remember(&magic, "Sufit", None).unwrap();
+
+        // Triones/MagicHome do not have a separate brightness channel -> rejected before BLE scan.
+        let err = resolve_targets(
+            &cfg,
+            &TargetSelector::Device("Tasma".into()),
+            Look {
+                brightness: Some(Percent::try_from(50).unwrap()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("triones"));
+        assert!(err.contains("Brightness"));
+
+        // RGB and Power are supported on both.
+        assert!(
+            resolve_targets(
+                &cfg,
+                &TargetSelector::All,
+                Look {
+                    mode: Some(Mode::Rgb(Rgb {
+                        red: 10,
+                        green: 20,
+                        blue: 30,
+                    })),
+                    ..Default::default()
+                },
+            )
+            .is_ok()
+        );
+
+        let txt = format_list(&cfg, false);
+        assert!(txt.contains("Tasma (triones, bound)"));
+        assert!(txt.contains("Sufit (magichome, bound)"));
+        let js: serde_json::Value = serde_json::from_str(&format_list(&cfg, true)).unwrap();
+        assert_eq!(js["devices"][0]["driver"], "triones");
+        assert_eq!(js["devices"][1]["driver"], "magichome");
     }
 }

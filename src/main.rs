@@ -263,6 +263,45 @@ fn run_window(
         });
     }
     {
+        let shared = library.clone();
+        let weak = ui.as_weak();
+        let tray_slot = tray_slot.clone();
+        ui.on_change_language(move |index| {
+            let ui = weak.unwrap();
+            shared.lock().unwrap().apply_language(&ui, index);
+            if let Some(t) = tray_slot.lock().unwrap().as_ref() {
+                t.refresh_labels();
+            }
+        });
+    }
+    {
+        let shared = library.clone();
+        let weak = ui.as_weak();
+        let set_tray = set_tray.clone();
+        let tray_slot = tray_slot.clone();
+        let tx_import = tx.downgrade();
+        ui.on_import_config(move |path| {
+            let ui = weak.unwrap();
+            let imported = {
+                let mut lib = shared.lock().unwrap();
+                if lib.import_from_path(&ui, &path) {
+                    Some((lib.minimize_to_tray(), lib.preferred_adapter()))
+                } else {
+                    None
+                }
+            };
+            if let Some((want_tray, adapter)) = imported {
+                set_tray(&ui, want_tray);
+                if let Some(t) = tray_slot.lock().unwrap().as_ref() {
+                    t.refresh_labels();
+                }
+                if let Some(tx) = tx_import.upgrade() {
+                    let _ = tx.try_send(Request::SetAdapter(adapter));
+                }
+            }
+        });
+    }
+    {
         let weak = ui.as_weak();
         let vis = window_visible.clone();
         ui.on_hide_to_tray(move || {

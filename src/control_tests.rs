@@ -209,7 +209,7 @@ async fn bad_gatt_and_radio_loss_return_to_idle_without_writing() {
         let end = wait(&mut views, State::Idle).await;
         assert!(
             end.message
-                .contains(if valid { "Utracono" } else { "FFF3" })
+                .contains(if valid { "Utracono" } else { "GATT" })
         );
         assert!(
             !trace

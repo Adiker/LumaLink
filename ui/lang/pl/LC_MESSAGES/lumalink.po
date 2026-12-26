@@ -502,8 +502,8 @@ msgid "Diagnostics  ·  "
 msgstr "Diagnostyka  ·  "
 
 msgctxt "MainWindow"
-msgid "fff0 / mixed"
-msgstr "fff0 / mieszane"
+msgid "BLE / mixed"
+msgstr "BLE / mieszane"
 
 msgctxt "MainWindow"
 msgid "No profile selected"
@@ -586,8 +586,8 @@ msgid "Licences and source code"
 msgstr "Licencje i kod źródłowy"
 
 msgctxt "MainWindow"
-msgid "fff0  ·  experimental     /     "
-msgstr "fff0  ·  eksperymentalny     /     "
+msgid "BLE  ·  experimental     /     "
+msgstr "BLE  ·  eksperymentalny     /     "
 
 msgctxt "MainWindow"
 msgid "Retry save"

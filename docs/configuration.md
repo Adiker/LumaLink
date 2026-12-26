@@ -87,6 +87,17 @@ zawartość oryginału się zmieniła. To sprawdzenie nie zastępuje blokady mi�
 procesami. Używaj jednej instancji do edycji. Po błędzie usuń przyczynę
 i wybierz **Ponów zapis**. Zamknięcie czeka na wynik ostatniego zapisu.
 
+## Kopia zapasowa, zasobnik i CLI
+
+- **Eksport i import (v0.4.0)**: w zakładce **Zapisane** możesz zapisać kopię konfiguracji do wskazanego pliku JSON (z opcjonalnym usunięciem powiązań BLE i identyfikatora adaptera do przeniesienia na inny komputer) oraz przywrócić konfigurację po potwierdzeniu.
+- **Zasobnik systemowy**: pole `settings.minimize_to_tray` (domyślnie `false`) włącza ikonę w zasobniku i ukrywa okno przy zamknięciu przyciskiem `X`. Flaga `--tray` uruchamia LumaLink od razu ukryty w zasobniku.
+- **Bezokienkowy CLI (`lumalink ctl`)**: korzysta z tego samego pliku `config.json` (lub ścieżki z `--config PATH`) przed inicjalizacją GUI:
+  - `lumalink ctl list [--json]`
+  - `lumalink ctl scene <NAZWA>`
+  - `lumalink ctl power <on|off> (--device NAZWA | --group NAZWA | --all)`
+  - `lumalink ctl rgb <#RRGGBB> [--brightness 0-100] (--device NAZWA | --group NAZWA | --all)`
+  - `lumalink ctl brightness <0-100> (--device NAZWA | --group NAZWA | --all)`
+
 ## Weryfikacja
 
 ```sh

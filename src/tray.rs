@@ -23,6 +23,10 @@ impl Tray {
         let inner = platform::PlatformTray::start(Arc::new(on_action))?;
         Ok(Self { inner })
     }
+
+    pub fn refresh_labels(&self) {
+        self.inner.refresh_labels();
+    }
 }
 
 impl Drop for Tray {
@@ -31,7 +35,7 @@ impl Drop for Tray {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 fn icon_pixmap() -> (i32, i32, Vec<u8>) {
     const SIZE: i32 = 22;
     let mut data = vec![0u8; (SIZE * SIZE * 4) as usize];
@@ -77,15 +81,22 @@ mod platform {
     use std::{
         collections::HashMap,
         sync::{
-            atomic::{AtomicU64, Ordering},
+            Arc,
+            atomic::{AtomicU32, AtomicU64, Ordering},
             mpsc,
         },
         thread,
     };
     use zbus::{
         connection, interface,
+        object_server::SignalEmitter,
         zvariant::{ObjectPath, OwnedValue, Value},
     };
+
+    enum TrayCmd {
+        Refresh,
+        Stop,
+    }
 
     static INSTANCE: AtomicU64 = AtomicU64::new(1);
 
@@ -162,6 +173,7 @@ mod platform {
 
     struct DbusMenu {
         callback: Callback,
+        revision: Arc<AtomicU32>,
     }
 
     type MenuProps = HashMap<String, OwnedValue>;
@@ -266,7 +278,8 @@ mod platform {
             } else {
                 Vec::new()
             };
-            (1, (parent_id, item_props(parent_id), children))
+            let rev = self.revision.load(Ordering::Relaxed);
+            (rev, (parent_id, item_props(parent_id), children))
         }
 
         fn get_group_properties(
@@ -310,17 +323,24 @@ mod platform {
         fn about_to_show_group(&self, _ids: Vec<i32>) -> (Vec<i32>, Vec<i32>) {
             (Vec::new(), Vec::new())
         }
+
+        #[zbus(signal)]
+        async fn layout_updated(
+            emitter: &SignalEmitter<'_>,
+            revision: u32,
+            parent: i32,
+        ) -> zbus::Result<()>;
     }
 
     pub struct PlatformTray {
-        stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
+        cmd_tx: Option<tokio::sync::mpsc::UnboundedSender<TrayCmd>>,
         worker: Option<thread::JoinHandle<()>>,
     }
 
     impl PlatformTray {
         pub fn start(callback: Callback) -> Result<Self, String> {
             let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
-            let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+            let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<TrayCmd>();
             let seq = INSTANCE.fetch_add(1, Ordering::Relaxed);
             let service = format!("org.kde.StatusNotifierItem-{}-{seq}", std::process::id());
             let worker = thread::Builder::new()
@@ -337,11 +357,15 @@ mod platform {
                         }
                     };
                     rt.block_on(async move {
+                        let revision = Arc::new(AtomicU32::new(1));
                         let sni = StatusNotifierItem {
                             callback: callback.clone(),
                             pixmap: icon_pixmap(),
                         };
-                        let menu = DbusMenu { callback };
+                        let menu = DbusMenu {
+                            callback,
+                            revision: revision.clone(),
+                        };
                         let builder = match connection::Builder::session()
                             .and_then(|b| b.name(service.as_str()))
                             .and_then(|b| b.serve_at("/StatusNotifierItem", sni))
@@ -374,14 +398,33 @@ mod platform {
                             return;
                         }
                         let _ = ready_tx.send(Ok(()));
-                        let _ = stop_rx.await;
+                        while let Some(cmd) = cmd_rx.recv().await {
+                            match cmd {
+                                TrayCmd::Refresh => {
+                                    let rev = revision.fetch_add(1, Ordering::Relaxed) + 1;
+                                    if let Ok(iface) = conn
+                                        .object_server()
+                                        .interface::<_, DbusMenu>("/MenuBar")
+                                        .await
+                                    {
+                                        let _ = DbusMenu::layout_updated(
+                                            iface.signal_emitter(),
+                                            rev,
+                                            0,
+                                        )
+                                        .await;
+                                    }
+                                }
+                                TrayCmd::Stop => break,
+                            }
+                        }
                         drop(conn);
                     });
                 })
                 .map_err(|e| e.to_string())?;
             match ready_rx.recv() {
                 Ok(Ok(())) => Ok(Self {
-                    stop_tx: Some(stop_tx),
+                    cmd_tx: Some(cmd_tx),
                     worker: Some(worker),
                 }),
                 Ok(Err(e)) => {
@@ -395,9 +438,15 @@ mod platform {
             }
         }
 
+        pub fn refresh_labels(&self) {
+            if let Some(tx) = &self.cmd_tx {
+                let _ = tx.send(TrayCmd::Refresh);
+            }
+        }
+
         pub fn shutdown(&mut self) {
-            if let Some(tx) = self.stop_tx.take() {
-                let _ = tx.send(());
+            if let Some(tx) = self.cmd_tx.take() {
+                let _ = tx.send(TrayCmd::Stop);
             }
             if let Some(worker) = self.worker.take() {
                 let _ = worker.join();
@@ -408,7 +457,7 @@ mod platform {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{Callback, TrayAction};
+    use super::{Callback, TrayAction, icon_pixmap};
     use std::{
         ffi::c_void,
         ptr,
@@ -496,8 +545,54 @@ mod platform {
         sz_tip: [u16; 128],
     }
 
+    #[repr(C)]
+    struct BitmapInfoHeader {
+        bi_size: u32,
+        bi_width: i32,
+        bi_height: i32,
+        bi_planes: u16,
+        bi_bit_count: u16,
+        bi_compression: u32,
+        bi_size_image: u32,
+        bi_x_pels_per_meter: i32,
+        bi_y_pels_per_meter: i32,
+        bi_clr_used: u32,
+        bi_clr_important: u32,
+    }
+
+    #[repr(C)]
+    struct IconInfo {
+        f_icon: i32,
+        x_hotspot: u32,
+        y_hotspot: u32,
+        hbm_mask: isize,
+        hbm_color: isize,
+    }
+
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateDIBSection(
+            hdc: isize,
+            pbmi: *const BitmapInfoHeader,
+            usage: u32,
+            ppv_bits: *mut *mut c_void,
+            h_section: isize,
+            offset: u32,
+        ) -> isize;
+        fn CreateBitmap(
+            n_width: i32,
+            n_height: i32,
+            n_planes: u32,
+            n_bit_count: u32,
+            lp_bits: *const c_void,
+        ) -> isize;
+        fn DeleteObject(ho: isize) -> i32;
+    }
+
     #[link(name = "user32")]
     unsafe extern "system" {
+        fn CreateIconIndirect(piconinfo: *const IconInfo) -> Hicon;
+        fn DestroyIcon(h_icon: Hicon) -> i32;
         fn RegisterClassW(lp_wnd_class: *const WndClassW) -> u16;
         fn CreateWindowExW(
             dw_ex_style: u32,
@@ -552,6 +647,58 @@ mod platform {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetModuleHandleW(lp_module_name: *const u16) -> Hinstance;
+    }
+
+    unsafe fn create_brand_icon() -> (Hicon, bool) {
+        let (w, h, argb) = icon_pixmap();
+        let hdr = BitmapInfoHeader {
+            bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
+            bi_width: w,
+            bi_height: -h, // top-down DIB
+            bi_planes: 1,
+            bi_bit_count: 32,
+            bi_compression: 0, // BI_RGB
+            bi_size_image: 0,
+            bi_x_pels_per_meter: 0,
+            bi_y_pels_per_meter: 0,
+            bi_clr_used: 0,
+            bi_clr_important: 0,
+        };
+        let mut bits: *mut c_void = ptr::null_mut();
+        let color_bmp = unsafe { CreateDIBSection(0, &hdr, 0, &mut bits, 0, 0) };
+        if color_bmp == 0 || bits.is_null() {
+            return (unsafe { LoadIconW(0, IDI_APPLICATION) }, false);
+        }
+        let dst = unsafe { std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize) };
+        for (src_px, dst_px) in argb.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+            // ARGB -> BGRA for Windows 32-bit DIB
+            dst_px[0] = src_px[3];
+            dst_px[1] = src_px[2];
+            dst_px[2] = src_px[1];
+            dst_px[3] = src_px[0];
+        }
+        let mask_bmp = unsafe { CreateBitmap(w, h, 1, 1, ptr::null()) };
+        if mask_bmp == 0 {
+            unsafe { DeleteObject(color_bmp) };
+            return (unsafe { LoadIconW(0, IDI_APPLICATION) }, false);
+        }
+        let info = IconInfo {
+            f_icon: 1,
+            x_hotspot: 0,
+            y_hotspot: 0,
+            hbm_mask: mask_bmp,
+            hbm_color: color_bmp,
+        };
+        let icon = unsafe { CreateIconIndirect(&info) };
+        unsafe {
+            DeleteObject(mask_bmp);
+            DeleteObject(color_bmp);
+        }
+        if icon != 0 {
+            (icon, true)
+        } else {
+            (unsafe { LoadIconW(0, IDI_APPLICATION) }, false)
+        }
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -699,16 +846,20 @@ mod platform {
                     for (slot, ch) in tip.iter_mut().zip("LumaLink".encode_utf16()) {
                         *slot = ch;
                     }
+                    let (h_icon, owned_icon) = create_brand_icon();
                     let mut nid = NotifyIconDataW {
                         cb_size: std::mem::size_of::<NotifyIconDataW>() as u32,
                         hwnd,
                         u_id: 1,
                         u_flags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
                         u_callback_message: WM_TRAYICON,
-                        h_icon: LoadIconW(0, IDI_APPLICATION),
+                        h_icon,
                         sz_tip: tip,
                     };
                     if Shell_NotifyIconW(NIM_ADD, &mut nid) == 0 {
+                        if owned_icon {
+                            DestroyIcon(h_icon);
+                        }
                         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                         drop(Box::from_raw(raw));
                         DestroyWindow(hwnd);
@@ -721,6 +872,9 @@ mod platform {
                     while GetMessageW(&mut msg, 0, 0, 0) > 0 {
                         TranslateMessage(&msg);
                         DispatchMessageW(&msg);
+                    }
+                    if owned_icon {
+                        DestroyIcon(h_icon);
                     }
                     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                     drop(Box::from_raw(raw));
@@ -741,6 +895,8 @@ mod platform {
                 }
             }
         }
+
+        pub fn refresh_labels(&self) {}
 
         pub fn shutdown(&mut self) {
             let hwnd = self.hwnd.swap(0, Ordering::SeqCst);
@@ -764,6 +920,8 @@ mod platform {
         pub fn start(_callback: Callback) -> Result<Self, String> {
             Err("System tray is not supported on this platform.".into())
         }
+
+        pub fn refresh_labels(&self) {}
 
         pub fn shutdown(&mut self) {}
     }

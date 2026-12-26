@@ -58,6 +58,63 @@ impl Library {
         }
     }
 
+    pub fn apply_language(&mut self, ui: &MainWindow, index: i32) {
+        let language = crate::i18n::Language::from_index(index);
+        language.apply(ui);
+        crate::panel::document_labels(ui);
+        self.render_adapters(ui);
+        self.device_labels(ui);
+        // Keep the current selection, draft, effect filter and active sessions intact.
+        let translated_rows = groups::roster(&self.data, &self.scan);
+        for (row, translated) in self.rows.iter_mut().zip(translated_rows) {
+            row.label = translated.label;
+        }
+        Library::target_summary(ui, &self.targets());
+        self.render_reports(ui);
+        self.editor.preview(ui, &self.data);
+        self.render_playback(ui);
+        if !ui.get_read_only() && self.data.settings.language != language {
+            self.data.settings.language = language;
+            self.save(ui);
+        }
+    }
+
+    pub fn import_from_path(&mut self, ui: &MainWindow, path: &str) -> bool {
+        if ui.get_read_only() || !ui.get_idle() {
+            return false;
+        }
+        let target = PathBuf::from(path.trim());
+        if target.as_os_str().is_empty() {
+            return false;
+        }
+        let imported = std::fs::read(&target).and_then(|bytes| Config::import_json(&bytes));
+        match imported {
+            Ok(config) => {
+                self.data = config;
+                self.data.settings.language.apply(ui);
+                ui.set_theme_index(self.data.settings.theme as i32);
+                ui.set_live_control(self.data.settings.live_control);
+                ui.set_minimize_to_tray(self.data.settings.minimize_to_tray);
+                crate::panel::document_labels(ui);
+                self.render_recent(ui);
+                self.render_adapters(ui);
+                let data = self.data.clone();
+                self.editor.load(ui, &data, 0);
+                self.refresh(ui);
+                self.rebuild(ui);
+                self.save(ui);
+                ui.set_notice(
+                    tr_format!("Zaimportowano konfigurację.", "Configuration imported.").into(),
+                );
+                true
+            }
+            Err(e) => {
+                ui.set_notice(tr_format!("Błąd importu. {e}", "Import failed. {e}").into());
+                false
+            }
+        }
+    }
+
     pub fn remember_recent_color(&mut self, ui: &MainWindow, rgb: Rgb) {
         let changed = self.data.push_recent_color(rgb);
         self.render_recent(ui);
@@ -647,25 +704,7 @@ pub fn start(
     let weak = ui.as_weak();
     ui.on_change_language(move |index| {
         let ui = weak.unwrap();
-        let mut lib = shared.lock().unwrap();
-        let language = crate::i18n::Language::from_index(index);
-        language.apply(&ui);
-        crate::panel::document_labels(&ui);
-        lib.render_adapters(&ui);
-        lib.device_labels(&ui);
-        // Keep the current selection, draft, effect filter and active sessions intact.
-        let translated_rows = groups::roster(&lib.data, &lib.scan);
-        for (row, translated) in lib.rows.iter_mut().zip(translated_rows) {
-            row.label = translated.label;
-        }
-        Library::target_summary(&ui, &lib.targets());
-        lib.render_reports(&ui);
-        lib.editor.preview(&ui, &lib.data);
-        lib.render_playback(&ui);
-        if !ui.get_read_only() && lib.data.settings.language != language {
-            lib.data.settings.language = language;
-            lib.save(&ui);
-        }
+        shared.lock().unwrap().apply_language(&ui, index);
     });
     let shared = library.clone();
     let weak = ui.as_weak();
@@ -765,36 +804,7 @@ pub fn start(
     let weak = ui.as_weak();
     ui.on_import_config(move |path| {
         let ui = weak.unwrap();
-        if ui.get_read_only() || !ui.get_idle() {
-            return;
-        }
-        let target = PathBuf::from(path.trim());
-        if target.as_os_str().is_empty() {
-            return;
-        }
-        let imported = std::fs::read(&target).and_then(|bytes| Config::import_json(&bytes));
-        match imported {
-            Ok(config) => {
-                let mut lib = shared.lock().unwrap();
-                lib.data = config;
-                lib.data.settings.language.apply(&ui);
-                ui.set_theme_index(lib.data.settings.theme as i32);
-                ui.set_live_control(lib.data.settings.live_control);
-                ui.set_minimize_to_tray(lib.data.settings.minimize_to_tray);
-                crate::panel::document_labels(&ui);
-                lib.render_recent(&ui);
-                lib.render_adapters(&ui);
-                let data = lib.data.clone();
-                lib.editor.load(&ui, &data, 0);
-                lib.refresh(&ui);
-                lib.rebuild(&ui);
-                lib.save(&ui);
-                ui.set_notice(
-                    tr_format!("Zaimportowano konfigurację.", "Configuration imported.").into(),
-                );
-            }
-            Err(e) => ui.set_notice(tr_format!("Błąd importu. {e}", "Import failed. {e}").into()),
-        }
+        shared.lock().unwrap().import_from_path(&ui, &path);
     });
     let shared = library.clone();
     let weak = ui.as_weak();

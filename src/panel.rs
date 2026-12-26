@@ -614,7 +614,7 @@ pub(crate) mod tests {
             (PermissionDenied, "uprawnienia"),
             (AdapterUnavailable, "adaptera"),
             (Disconnected, "Utracono"),
-            (ProfileMismatch, "FFF3"),
+            (ProfileMismatch, "GATT"),
             (Timeout(Phase::Connect), "zasięg"),
             (Timeout(Phase::Write), "Sprawdź światło"),
         ] {

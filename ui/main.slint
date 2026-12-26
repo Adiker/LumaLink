@@ -808,7 +808,7 @@ export component MainWindow inherits Window {
                             alignment: start;
                             spacing: 10px;
                             Text { text: @tr("Diagnostics  ·  ") + root.renderer + "  ·  " + round(root.scale*100) + "%"; wrap: word-wrap; font-size: 18px; font-weight: 700; color: Palette.foreground; }
-                            Text { text: (root.multi && root.target-count > 0 && root.family == "" ? @tr("fff0 / mixed") : root.family == "" ? @tr("No profile selected") : "fff0 / " + root.family) + "     ·     GATT  " + (root.ready ? ((root.gatt-target != "" ? root.gatt-target : "FFF0 / FFF3") + " · " + @tr("ready") + (root.gatt-mode != "" ? " (" + root.gatt-mode + ")" : "")) : root.idle || root.scanning ? @tr("no session") : root.closing ? @tr("closing") : @tr("connecting and verifying")); color: Palette.foreground; wrap: word-wrap; }
+                            Text { text: (root.multi && root.target-count > 0 && root.family == "" ? @tr("BLE / mixed") : root.family == "" ? @tr("No profile selected") : (root.family == "Triones" ? "triones / " : root.family == "MagicHome" ? "magichome / " : "fff0 / ") + root.family) + "     ·     GATT  " + (root.ready ? ((root.gatt-target != "" ? root.gatt-target : "GATT") + " · " + @tr("ready") + (root.gatt-mode != "" ? " (" + root.gatt-mode + ")" : "")) : root.idle || root.scanning ? @tr("no session") : root.closing ? @tr("closing") : @tr("connecting and verifying")); color: Palette.foreground; wrap: word-wrap; }
                             if root.family != "": Text {
                                 text: @tr("RGB  ·  Brightness") + (root.can-white ? "  ·  W" : "") + (root.can-ct ? "  ·  CT" : "") + (root.can-mic ? @tr("  ·  Microphone") : "") + (root.can-scene ? @tr("  ·  Built-in scenes") : "");
                                 color: Palette.foreground; wrap: word-wrap;
@@ -880,7 +880,7 @@ export component MainWindow inherits Window {
                 if !root.probe: Button { text: @tr("Diagnostics"); primary: root.page == 1; clicked => {root.manage=false; root.page=root.page==1?0:1;} }
                 if !root.probe: Button { text: @tr("Licences and source code"); primary: root.page == 2; clicked => {root.manage=false;root.page=root.page==2?0:2;} }
                 if root.probe || (root.width > 950px && !root.save-error): RowText {
-                    text: root.probe ? "Slint   /   Fluent" : @tr("fff0  ·  experimental     /     ") + root.renderer;
+                    text: root.probe ? "Slint   /   Fluent" : @tr("BLE  ·  experimental     /     ") + root.renderer;
                     opacity: 0.72;
                 }
                 Rectangle { horizontal-stretch: 1; }
