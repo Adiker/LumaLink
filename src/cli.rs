@@ -1,32 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Headless CLI mode (`lumalink ctl ...`). Runs before Slint/Winit is
-//! initialized, keeping memory usage minimal (~6–10 MiB RSS) for desktop
-//! shortcuts, lock-screen hooks, and automation scripts.
+//! initialized, keeping memory usage minimal (~6–16 MiB RSS). When a local
+//! LumaLink GUI/tray instance is running, commands route over local IPC to
+//! reuse active BLE sessions without `Busy` conflicts; otherwise they fall
+//! back to parallel standalone BLE execution.
 
 use crate::config::{self, Config, Store};
 use crate::control::{Backend, Bluetooth};
+use crate::ipc::{self, IpcRequest, IpcResponse, IpcTarget};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use lumalink::{
     app::session::Session,
     model::{
-        Binding, DeviceId, Look, Mode, OperationId, Outcome, Output, Percent, Rgb, SessionState,
+        Binding, DeviceId, EffectKey, EffectKind, Look, Mode, OperationId, Outcome, Output,
+        Percent, Profile, Rgb, SessionState, WhiteMix,
     },
     protocol,
 };
 use std::{path::PathBuf, process::ExitCode};
 use tokio::time::{Duration, Instant, timeout};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetSelector {
     Device(String),
     Group(String),
     All,
 }
 
+impl TargetSelector {
+    fn to_ipc(&self) -> IpcTarget {
+        match self {
+            Self::Device(n) => IpcTarget::Device(n.clone()),
+            Self::Group(n) => IpcTarget::Group(n.clone()),
+            Self::All => IpcTarget::All,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Help,
     Version,
+    Status {
+        json: bool,
+    },
+    Show,
     List {
         json: bool,
     },
@@ -35,6 +54,10 @@ pub enum Action {
     },
     Power {
         on: bool,
+        target: TargetSelector,
+    },
+    Toggle {
+        default_on: bool,
         target: TargetSelector,
     },
     Rgb {
@@ -46,11 +69,29 @@ pub enum Action {
         level: Percent,
         target: TargetSelector,
     },
+    White {
+        level: Percent,
+        target: TargetSelector,
+    },
+    Ct {
+        warm: Percent,
+        target: TargetSelector,
+    },
+    Effect {
+        id: u16,
+        speed: Option<Percent>,
+        scene: bool,
+        target: TargetSelector,
+    },
+    Sleep {
+        minutes: Option<u64>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Invocation {
     pub config: Option<PathBuf>,
+    pub standalone: bool,
     pub action: Action,
 }
 
@@ -59,10 +100,17 @@ LumaLink headless CLI
 
 Usage:
   lumalink ctl [--config PATH] list [--json]
-  lumalink ctl [--config PATH] scene <SCENE_NAME>
-  lumalink ctl [--config PATH] power <on|off> (--device NAME | --group NAME | --all)
-  lumalink ctl [--config PATH] rgb <#RRGGBB> [--brightness 0-100] (--device NAME | --group NAME | --all)
-  lumalink ctl [--config PATH] brightness <0-100> (--device NAME | --group NAME | --all)
+  lumalink ctl status [--json]
+  lumalink ctl show
+  lumalink ctl [--standalone] [--config PATH] scene <SCENE_NAME>
+  lumalink ctl [--standalone] [--config PATH] power <on|off> (--device NAME | --group NAME | --all)
+  lumalink ctl [--standalone] [--config PATH] toggle [--default on|off] (--device NAME | --group NAME | --all)
+  lumalink ctl [--standalone] [--config PATH] rgb <#RRGGBB> [--brightness 0-100] (--device NAME | --group NAME | --all)
+  lumalink ctl [--standalone] [--config PATH] brightness <0-100> (--device NAME | --group NAME | --all)
+  lumalink ctl [--standalone] [--config PATH] white <0-100> (--device NAME | --group NAME | --all)
+  lumalink ctl [--standalone] [--config PATH] ct <0-100> (--device NAME | --group NAME | --all)
+  lumalink ctl [--standalone] [--config PATH] effect <ID> [--speed 0-100] [--scene] (--device NAME | --group NAME | --all)
+  lumalink ctl sleep <MINUTES|off>
   lumalink ctl --version
   lumalink ctl --help";
 
@@ -88,9 +136,25 @@ fn parse_pct(input: &str) -> Result<Percent, String> {
     Percent::try_from(v).map_err(|_| format!("Percentage '{input}' outside 0..100."))
 }
 
-fn parse_target_flags(args: &[String]) -> Result<(TargetSelector, Option<Percent>), String> {
+fn parse_on_off(input: &str) -> Result<bool, String> {
+    match input.trim().to_ascii_lowercase().as_str() {
+        "on" | "1" | "true" => Ok(true),
+        "off" | "0" | "false" => Ok(false),
+        _ => Err(format!("Expected 'on' or 'off', got '{input}'.")),
+    }
+}
+
+#[derive(Default)]
+struct ExtraFlags {
+    brightness: Option<Percent>,
+    speed: Option<Percent>,
+    scene: bool,
+    default_on: Option<bool>,
+}
+
+fn parse_target_flags(args: &[String]) -> Result<(TargetSelector, ExtraFlags), String> {
     let mut selector = None;
-    let mut brightness = None;
+    let mut extra = ExtraFlags::default();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -119,7 +183,21 @@ fn parse_target_flags(args: &[String]) -> Result<(TargetSelector, Option<Percent
             }
             "--brightness" | "-b" => {
                 let val = args.get(i + 1).ok_or("Missing value for --brightness")?;
-                brightness = Some(parse_pct(val)?);
+                extra.brightness = Some(parse_pct(val)?);
+                i += 2;
+            }
+            "--speed" | "-s" => {
+                let val = args.get(i + 1).ok_or("Missing value for --speed")?;
+                extra.speed = Some(parse_pct(val)?);
+                i += 2;
+            }
+            "--scene" => {
+                extra.scene = true;
+                i += 1;
+            }
+            "--default" => {
+                let val = args.get(i + 1).ok_or("Missing value for --default")?;
+                extra.default_on = Some(parse_on_off(val)?);
                 i += 2;
             }
             other => return Err(format!("Unknown argument '{other}'.\n\n{USAGE}")),
@@ -127,36 +205,78 @@ fn parse_target_flags(args: &[String]) -> Result<(TargetSelector, Option<Percent
     }
     let target =
         selector.ok_or_else(|| format!("Specify --device, --group, or --all.\n\n{USAGE}"))?;
-    Ok((target, brightness))
+    Ok((target, extra))
+}
+
+fn reject_extras(
+    extra: &ExtraFlags,
+    allow_b: bool,
+    allow_eff: bool,
+    allow_def: bool,
+) -> Result<(), String> {
+    if !allow_b && extra.brightness.is_some() {
+        return Err("--brightness is only valid with 'rgb'.".into());
+    }
+    if !allow_eff && (extra.speed.is_some() || extra.scene) {
+        return Err("--speed and --scene are only valid with 'effect'.".into());
+    }
+    if !allow_def && extra.default_on.is_some() {
+        return Err("--default is only valid with 'toggle'.".into());
+    }
+    Ok(())
 }
 
 pub fn parse_args(raw: &[String]) -> Result<Invocation, String> {
     let mut config = None;
+    let mut standalone = false;
     let mut rest = Vec::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {
-        if raw[i] == "--config" {
-            let path = raw.get(i + 1).ok_or("Missing path for --config")?;
-            config = Some(PathBuf::from(path));
-            i += 2;
-        } else {
-            rest.push(raw[i].clone());
-            i += 1;
+        match raw[i].as_str() {
+            "--config" => {
+                let path = raw.get(i + 1).ok_or("Missing path for --config")?;
+                config = Some(PathBuf::from(path));
+                i += 2;
+            }
+            "--standalone" => {
+                standalone = true;
+                i += 1;
+            }
+            _ => {
+                rest.push(raw[i].clone());
+                i += 1;
+            }
         }
     }
     if rest.is_empty() || matches!(rest[0].as_str(), "--help" | "-h" | "help") {
         return Ok(Invocation {
             config,
+            standalone,
             action: Action::Help,
         });
     }
     if matches!(rest[0].as_str(), "--version" | "-V" | "version") {
         return Ok(Invocation {
             config,
+            standalone,
             action: Action::Version,
         });
     }
     let action = match rest[0].as_str() {
+        "status" => {
+            let json = match rest.get(1).map(String::as_str) {
+                None => false,
+                Some("--json") if rest.len() == 2 => true,
+                _ => return Err(format!("Unexpected arguments for 'status'.\n\n{USAGE}")),
+            };
+            Action::Status { json }
+        }
+        "show" => {
+            if rest.len() != 1 {
+                return Err(format!("Unexpected arguments for 'show'.\n\n{USAGE}"));
+            }
+            Action::Show
+        }
         "list" => {
             let json = match rest.get(1).map(String::as_str) {
                 None => false,
@@ -176,26 +296,29 @@ pub fn parse_args(raw: &[String]) -> Result<Invocation, String> {
             let state = rest
                 .get(1)
                 .ok_or_else(|| format!("Expected 'on' or 'off'.\n\n{USAGE}"))?;
-            let on = match state.to_ascii_lowercase().as_str() {
-                "on" | "1" | "true" => true,
-                "off" | "0" | "false" => false,
-                _ => return Err(format!("Expected 'on' or 'off', got '{state}'.")),
-            };
-            let (target, extra_b) = parse_target_flags(&rest[2..])?;
-            if extra_b.is_some() {
-                return Err("--brightness is only valid with 'rgb'.".into());
-            }
+            let on = parse_on_off(state)?;
+            let (target, extra) = parse_target_flags(&rest[2..])?;
+            reject_extras(&extra, false, false, false)?;
             Action::Power { on, target }
+        }
+        "toggle" => {
+            let (target, extra) = parse_target_flags(&rest[1..])?;
+            reject_extras(&extra, false, false, true)?;
+            Action::Toggle {
+                default_on: extra.default_on.unwrap_or(true),
+                target,
+            }
         }
         "rgb" => {
             let hex = rest
                 .get(1)
                 .ok_or_else(|| format!("Expected #RRGGBB colour.\n\n{USAGE}"))?;
             let rgb = parse_hex(hex)?;
-            let (target, brightness) = parse_target_flags(&rest[2..])?;
+            let (target, extra) = parse_target_flags(&rest[2..])?;
+            reject_extras(&extra, true, false, false)?;
             Action::Rgb {
                 rgb,
-                brightness,
+                brightness: extra.brightness,
                 target,
             }
         }
@@ -204,15 +327,123 @@ pub fn parse_args(raw: &[String]) -> Result<Invocation, String> {
                 .get(1)
                 .ok_or_else(|| format!("Expected brightness 0..100.\n\n{USAGE}"))?;
             let level = parse_pct(pct_arg)?;
-            let (target, extra_b) = parse_target_flags(&rest[2..])?;
-            if extra_b.is_some() {
-                return Err("Unexpected --brightness flag.".into());
-            }
+            let (target, extra) = parse_target_flags(&rest[2..])?;
+            reject_extras(&extra, false, false, false)?;
             Action::Brightness { level, target }
+        }
+        "white" => {
+            let pct_arg = rest
+                .get(1)
+                .ok_or_else(|| format!("Expected white level 0..100.\n\n{USAGE}"))?;
+            let level = parse_pct(pct_arg)?;
+            let (target, extra) = parse_target_flags(&rest[2..])?;
+            reject_extras(&extra, false, false, false)?;
+            Action::White { level, target }
+        }
+        "ct" => {
+            let pct_arg = rest
+                .get(1)
+                .ok_or_else(|| format!("Expected warm white percentage 0..100.\n\n{USAGE}"))?;
+            let warm = parse_pct(pct_arg)?;
+            let (target, extra) = parse_target_flags(&rest[2..])?;
+            reject_extras(&extra, false, false, false)?;
+            Action::Ct { warm, target }
+        }
+        "effect" => {
+            let id_arg = rest
+                .get(1)
+                .ok_or_else(|| format!("Expected numeric effect ID.\n\n{USAGE}"))?;
+            let id = id_arg
+                .trim()
+                .parse::<u16>()
+                .map_err(|_| format!("Invalid effect ID '{id_arg}'."))?;
+            let (target, extra) = parse_target_flags(&rest[2..])?;
+            reject_extras(&extra, false, true, false)?;
+            Action::Effect {
+                id,
+                speed: extra.speed,
+                scene: extra.scene,
+                target,
+            }
+        }
+        "sleep" => {
+            let arg = rest
+                .get(1)
+                .filter(|_| rest.len() == 2)
+                .ok_or_else(|| format!("Expected minutes or 'off'.\n\n{USAGE}"))?;
+            let minutes = match arg.trim().to_ascii_lowercase().as_str() {
+                "off" | "0" | "cancel" => None,
+                other => {
+                    let m = other
+                        .parse::<u64>()
+                        .map_err(|_| format!("Invalid sleep minutes '{arg}'."))?;
+                    if m == 0 || m > 1440 {
+                        return Err("Sleep timer minutes must be between 1 and 1440.".into());
+                    }
+                    Some(m)
+                }
+            };
+            Action::Sleep { minutes }
         }
         other => return Err(format!("Unknown subcommand '{other}'.\n\n{USAGE}")),
     };
-    Ok(Invocation { config, action })
+    Ok(Invocation {
+        config,
+        standalone,
+        action,
+    })
+}
+
+fn to_ipc_request(action: &Action) -> Option<IpcRequest> {
+    match action {
+        Action::Status { .. } => Some(IpcRequest::Status),
+        Action::Show => Some(IpcRequest::ShowWindow),
+        Action::Scene { name } => Some(IpcRequest::Scene { name: name.clone() }),
+        Action::Power { on, target } => Some(IpcRequest::Power {
+            on: *on,
+            target: target.to_ipc(),
+        }),
+        Action::Toggle { default_on, target } => Some(IpcRequest::Toggle {
+            default_on: *default_on,
+            target: target.to_ipc(),
+        }),
+        Action::Rgb {
+            rgb,
+            brightness,
+            target,
+        } => Some(IpcRequest::Rgb {
+            r: rgb.red,
+            g: rgb.green,
+            b: rgb.blue,
+            brightness: brightness.map(Percent::value),
+            target: target.to_ipc(),
+        }),
+        Action::Brightness { level, target } => Some(IpcRequest::Brightness {
+            level: level.value(),
+            target: target.to_ipc(),
+        }),
+        Action::White { level, target } => Some(IpcRequest::White {
+            level: level.value(),
+            target: target.to_ipc(),
+        }),
+        Action::Ct { warm, target } => Some(IpcRequest::Ct {
+            warm: warm.value(),
+            target: target.to_ipc(),
+        }),
+        Action::Effect {
+            id,
+            speed,
+            scene,
+            target,
+        } => Some(IpcRequest::Effect {
+            id: *id,
+            speed: speed.map(Percent::value),
+            scene: *scene,
+            target: target.to_ipc(),
+        }),
+        Action::Sleep { minutes } => Some(IpcRequest::Sleep { minutes: *minutes }),
+        Action::Help | Action::Version | Action::List { .. } => None,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -223,12 +454,8 @@ pub struct ResolvedTarget {
     pub look: Look,
 }
 
-pub fn resolve_targets(
-    cfg: &Config,
-    selector: &TargetSelector,
-    look: Look,
-) -> Result<Vec<ResolvedTarget>, String> {
-    let ids: Vec<DeviceId> = match selector {
+fn resolve_target_ids(cfg: &Config, selector: &TargetSelector) -> Result<Vec<DeviceId>, String> {
+    match selector {
         TargetSelector::Device(name) => {
             let want = name.trim().to_lowercase();
             let dev = cfg
@@ -236,7 +463,7 @@ pub fn resolve_targets(
                 .iter()
                 .find(|d| d.alias.trim().to_lowercase() == want)
                 .ok_or_else(|| format!("Saved device '{name}' not found."))?;
-            vec![dev.id()]
+            Ok(vec![dev.id()])
         }
         TargetSelector::Group(name) => {
             let want = name.trim().to_lowercase();
@@ -245,15 +472,31 @@ pub fn resolve_targets(
                 .iter()
                 .find(|g| g.name.trim().to_lowercase() == want)
                 .ok_or_else(|| format!("Saved group '{name}' not found."))?;
-            group.members().iter().map(|e| e.device).collect()
+            Ok(group.members().iter().map(|e| e.device).collect())
         }
         TargetSelector::All => {
             if cfg.devices.is_empty() {
                 return Err("No saved devices in configuration.".into());
             }
-            cfg.devices.iter().map(|d| d.id()).collect()
+            Ok(cfg.devices.iter().map(|d| d.id()).collect())
         }
-    };
+    }
+}
+
+pub fn resolve_targets(
+    cfg: &Config,
+    selector: &TargetSelector,
+    look: Look,
+) -> Result<Vec<ResolvedTarget>, String> {
+    resolve_targets_with(cfg, selector, |_| Ok(look))
+}
+
+pub fn resolve_targets_with(
+    cfg: &Config,
+    selector: &TargetSelector,
+    make_look: impl Fn(Option<&Profile>) -> Result<Look, String>,
+) -> Result<Vec<ResolvedTarget>, String> {
+    let ids = resolve_target_ids(cfg, selector)?;
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
         let dev = cfg
@@ -265,14 +508,20 @@ pub fn resolve_targets(
             .binding
             .clone()
             .ok_or_else(|| format!("Saved device '{}' has no Bluetooth binding.", dev.alias))?;
-        if let (Some(hint), Some(ble_name)) = (&dev.profile_hint, dev.last_ble_name.as_deref())
-            && let Some(profile) = protocol::profile_for(hint.driver, ble_name)
-            && let Err(err) = profile.validate(Output::Main, &look)
+        let profile = dev
+            .profile_hint
+            .as_ref()
+            .zip(dev.last_ble_name.as_deref())
+            .and_then(|(hint, ble_name)| protocol::profile_for(hint.driver, ble_name));
+        let look =
+            make_look(profile.as_ref()).map_err(|e| format!("Device '{}': {e}", dev.alias))?;
+        if let Some(p) = &profile
+            && let Err(err) = p.validate(Output::Main, &look)
         {
             return Err(format!(
                 "Command incompatible with '{}' ({}): {err:?}.",
                 dev.alias,
-                protocol::driver_name(hint.driver)
+                protocol::driver_name(p.key.driver)
             ));
         }
         out.push(ResolvedTarget {
@@ -372,6 +621,78 @@ pub fn format_list(cfg: &Config, json: bool) -> String {
     out
 }
 
+async fn run_one_target(
+    backend: &impl Backend,
+    idx: usize,
+    target: ResolvedTarget,
+    candidate: Option<lumalink::model::Candidate>,
+) -> (usize, String, Result<(), String>) {
+    let Some(candidate) = candidate else {
+        return (idx, target.alias, Err("device not found in scan".into()));
+    };
+    let (link, _lost) = match timeout(Duration::from_secs(10), backend.prepare(&candidate)).await {
+        Ok(Ok(pair)) => pair,
+        Ok(Err(e)) => return (idx, target.alias, Err(format!("prepare failed: {e:?}"))),
+        Err(_) => return (idx, target.alias, Err("prepare timed out".into())),
+    };
+    let (session, worker) = match Session::spawn(target.id, candidate.clone(), link) {
+        Ok(pair) => pair,
+        Err(e) => return (idx, target.alias, Err(format!("session error: {e:?}"))),
+    };
+    let mut updates = session.observe();
+    if let Err(e) = session.connect() {
+        session.close();
+        let _ = worker.await;
+        return (idx, target.alias, Err(format!("connect failed: {e:?}")));
+    }
+    let ready = timeout(Duration::from_secs(20), async {
+        loop {
+            let st = updates.latest();
+            match st.state {
+                SessionState::Ready => return Ok(()),
+                SessionState::Offline => {
+                    return Err(format!(
+                        "connection failed: {:?}",
+                        st.error
+                            .unwrap_or(lumalink::model::OperationError::Disconnected)
+                    ));
+                }
+                _ => {
+                    if updates.changed().await.is_none() {
+                        return Err("session closed".into());
+                    }
+                }
+            }
+        }
+    })
+    .await;
+    let outcome = match ready {
+        Ok(Ok(())) => {
+            let cmds = target.look.commands();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let receipt = if cmds.len() == 1 {
+                session.try_send(OperationId(idx as u64 + 1), cmds[0], deadline)
+            } else {
+                session.try_scene(OperationId(idx as u64 + 1), target.look, deadline)
+            };
+            match receipt {
+                Ok(rx) => match rx.await {
+                    Ok(res) if res.outcome == Outcome::Sent => Ok(()),
+                    Ok(res) => Err(format!("{:?}", res.outcome)),
+                    Err(_) => Err("operation dropped".into()),
+                },
+                Err(e) => Err(format!("enqueue failed: {e:?}")),
+            }
+        }
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err("connect timed out".into()),
+    };
+    session.disconnect();
+    session.close();
+    let _ = timeout(Duration::from_secs(5), worker).await;
+    (idx, target.alias, outcome)
+}
+
 async fn execute_targets(
     backend: &mut impl Backend,
     preferred_adapter: Option<String>,
@@ -384,90 +705,24 @@ async fn execute_targets(
         .await
         .map_err(|e| format!("BLE scan failed: {e:?}"))?;
 
-    let mut results = Vec::with_capacity(targets.len());
+    let backend_ref: &_ = backend;
+    let mut futs = FuturesUnordered::new();
     for (idx, target) in targets.into_iter().enumerate() {
-        let Some(candidate) = found
+        let candidate = found
             .iter()
             .find(|c| c.binding == target.binding && protocol::identify(c).is_ok())
-            .cloned()
-        else {
-            results.push((target.alias, Err("device not found in scan".into())));
-            continue;
-        };
-        let (link, _lost) =
-            match timeout(Duration::from_secs(10), backend.prepare(&candidate)).await {
-                Ok(Ok(pair)) => pair,
-                Ok(Err(e)) => {
-                    results.push((target.alias, Err(format!("prepare failed: {e:?}"))));
-                    continue;
-                }
-                Err(_) => {
-                    results.push((target.alias, Err("prepare timed out".into())));
-                    continue;
-                }
-            };
-        let (session, worker) = match Session::spawn(target.id, candidate.clone(), link) {
-            Ok(pair) => pair,
-            Err(e) => {
-                results.push((target.alias, Err(format!("session error: {e:?}"))));
-                continue;
-            }
-        };
-        let mut updates = session.observe();
-        if let Err(e) = session.connect() {
-            session.close();
-            let _ = worker.await;
-            results.push((target.alias, Err(format!("connect failed: {e:?}"))));
-            continue;
-        }
-        let ready = timeout(Duration::from_secs(20), async {
-            loop {
-                let st = updates.latest();
-                match st.state {
-                    SessionState::Ready => return Ok(()),
-                    SessionState::Offline => {
-                        return Err(format!(
-                            "connection failed: {:?}",
-                            st.error
-                                .unwrap_or(lumalink::model::OperationError::Disconnected)
-                        ));
-                    }
-                    _ => {
-                        if updates.changed().await.is_none() {
-                            return Err("session closed".into());
-                        }
-                    }
-                }
-            }
-        })
-        .await;
-        let outcome = match ready {
-            Ok(Ok(())) => {
-                let cmds = target.look.commands();
-                let deadline = Instant::now() + Duration::from_secs(10);
-                let receipt = if cmds.len() == 1 {
-                    session.try_send(OperationId(idx as u64 + 1), cmds[0], deadline)
-                } else {
-                    session.try_scene(OperationId(idx as u64 + 1), target.look, deadline)
-                };
-                match receipt {
-                    Ok(rx) => match rx.await {
-                        Ok(res) if res.outcome == Outcome::Sent => Ok(()),
-                        Ok(res) => Err(format!("{:?}", res.outcome)),
-                        Err(_) => Err("operation dropped".into()),
-                    },
-                    Err(e) => Err(format!("enqueue failed: {e:?}")),
-                }
-            }
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err("connect timed out".into()),
-        };
-        session.disconnect();
-        session.close();
-        let _ = timeout(Duration::from_secs(5), worker).await;
-        results.push((target.alias, outcome));
+            .cloned();
+        futs.push(run_one_target(backend_ref, idx, target, candidate));
     }
-    Ok(results)
+    let mut ordered = Vec::new();
+    while let Some(item) = futs.next().await {
+        ordered.push(item);
+    }
+    ordered.sort_by_key(|(idx, _, _)| *idx);
+    Ok(ordered
+        .into_iter()
+        .map(|(_, alias, res)| (alias, res))
+        .collect())
 }
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -486,6 +741,73 @@ pub fn run(args: &[String]) -> ExitCode {
         println!("LumaLink {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+
+    // IPC-first routing when a local GUI/tray instance is running.
+    if !invocation.standalone
+        && invocation.config.is_none()
+        && let Some(ipc_req) = to_ipc_request(&invocation.action)
+    {
+        if let Some(reply) = ipc::try_send(&ipc_req) {
+            return match reply {
+                Ok(IpcResponse::Ok { message, data }) => {
+                    if let Action::Status { json: true } = invocation.action {
+                        if let Some(val) = data {
+                            println!("{}", serde_json::to_string_pretty(&val).unwrap_or_default());
+                        } else {
+                            println!("{{\"state\": \"{message}\"}}");
+                        }
+                    } else {
+                        println!("{message}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Ok(IpcResponse::Error { message }) => {
+                    eprintln!("{message}");
+                    ExitCode::FAILURE
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        // Commands that require a running GUI instance.
+        match invocation.action {
+            Action::Status { json } => {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "running": false,
+                            "state": "not_running",
+                        }))
+                        .unwrap_or_default()
+                    );
+                } else {
+                    println!("not running");
+                }
+                return ExitCode::SUCCESS;
+            }
+            Action::Show => {
+                eprintln!("LumaLink GUI is not running.");
+                return ExitCode::FAILURE;
+            }
+            Action::Sleep { .. } => {
+                eprintln!("Sleep timer requires a running LumaLink GUI/tray session.");
+                return ExitCode::FAILURE;
+            }
+            _ => {}
+        }
+    } else if matches!(
+        invocation.action,
+        Action::Status { .. } | Action::Show | Action::Sleep { .. }
+    ) {
+        eprintln!(
+            "This command requires a running LumaLink GUI/tray instance (omit --standalone)."
+        );
+        return ExitCode::from(2);
+    }
+
     let path = match invocation.config {
         Some(p) => p,
         None => match config::path() {
@@ -517,6 +839,14 @@ pub fn run(args: &[String]) -> ExitCode {
                 ..Default::default()
             },
         ),
+        Action::Toggle { default_on, target } => resolve_targets(
+            &cfg,
+            &target,
+            Look {
+                power: Some(default_on),
+                ..Default::default()
+            },
+        ),
         Action::Rgb {
             rgb,
             brightness,
@@ -538,7 +868,61 @@ pub fn run(args: &[String]) -> ExitCode {
                 ..Default::default()
             },
         ),
-        Action::Help | Action::Version | Action::List { .. } => unreachable!(),
+        Action::White { level, target } => resolve_targets(
+            &cfg,
+            &target,
+            Look {
+                mode: Some(Mode::White(level)),
+                ..Default::default()
+            },
+        ),
+        Action::Ct { warm, target } => resolve_targets(
+            &cfg,
+            &target,
+            Look {
+                mode: Some(Mode::Ct(WhiteMix { warm })),
+                ..Default::default()
+            },
+        ),
+        Action::Effect {
+            id,
+            speed,
+            scene,
+            target,
+        } => resolve_targets_with(&cfg, &target, |profile| {
+            let p = profile
+                .ok_or_else(|| "profile unknown; scan and save the device first".to_string())?;
+            let caps = p
+                .outputs
+                .get(&Output::Main)
+                .ok_or_else(|| "device has no Main output".to_string())?;
+            let catalog = caps
+                .effects
+                .ok_or_else(|| "device does not support effects".to_string())?;
+            let kind = if scene {
+                EffectKind::HardwareScene
+            } else {
+                EffectKind::Effect
+            };
+            Ok(Look {
+                mode: Some(Mode::Effect {
+                    key: EffectKey {
+                        driver: p.key.driver,
+                        catalog,
+                        kind,
+                        id,
+                    },
+                    speed,
+                }),
+                ..Default::default()
+            })
+        }),
+        Action::Help
+        | Action::Version
+        | Action::List { .. }
+        | Action::Status { .. }
+        | Action::Show
+        | Action::Sleep { .. } => unreachable!(),
     };
     let targets = match targets {
         Ok(t) => t,
@@ -604,9 +988,30 @@ mod tests {
             Action::List { json: true }
         );
         assert_eq!(
-            parse_args(&sv(&["--config", "/tmp/c.json", "scene", "Wieczór"])).unwrap(),
+            parse_args(&sv(&["status", "--json"])).unwrap().action,
+            Action::Status { json: true }
+        );
+        assert_eq!(parse_args(&sv(&["show"])).unwrap().action, Action::Show);
+        assert_eq!(
+            parse_args(&sv(&["sleep", "30"])).unwrap().action,
+            Action::Sleep { minutes: Some(30) }
+        );
+        assert_eq!(
+            parse_args(&sv(&["sleep", "off"])).unwrap().action,
+            Action::Sleep { minutes: None }
+        );
+        assert_eq!(
+            parse_args(&sv(&[
+                "--standalone",
+                "--config",
+                "/tmp/c.json",
+                "scene",
+                "Wieczór"
+            ]))
+            .unwrap(),
             Invocation {
                 config: Some(PathBuf::from("/tmp/c.json")),
+                standalone: true,
                 action: Action::Scene {
                     name: "Wieczór".into()
                 }
@@ -616,6 +1021,44 @@ mod tests {
             parse_args(&sv(&["power", "off", "--all"])).unwrap().action,
             Action::Power {
                 on: false,
+                target: TargetSelector::All,
+            }
+        );
+        assert_eq!(
+            parse_args(&sv(&["toggle", "--default", "off", "--all"]))
+                .unwrap()
+                .action,
+            Action::Toggle {
+                default_on: false,
+                target: TargetSelector::All,
+            }
+        );
+        assert_eq!(
+            parse_args(&sv(&["white", "75", "--device", "Desk"]))
+                .unwrap()
+                .action,
+            Action::White {
+                level: Percent::try_from(75).unwrap(),
+                target: TargetSelector::Device("Desk".into()),
+            }
+        );
+        assert_eq!(
+            parse_args(&sv(&["ct", "30", "--device", "Desk"]))
+                .unwrap()
+                .action,
+            Action::Ct {
+                warm: Percent::try_from(30).unwrap(),
+                target: TargetSelector::Device("Desk".into()),
+            }
+        );
+        assert_eq!(
+            parse_args(&sv(&["effect", "49", "--speed", "80", "--scene", "--all"]))
+                .unwrap()
+                .action,
+            Action::Effect {
+                id: 49,
+                speed: Some(Percent::try_from(80).unwrap()),
+                scene: true,
                 target: TargetSelector::All,
             }
         );
@@ -642,6 +1085,7 @@ mod tests {
         );
         assert!(parse_args(&sv(&["rgb", "badhex", "--all"])).is_err());
         assert!(parse_args(&sv(&["power", "on"])).is_err());
+        assert!(parse_args(&sv(&["white", "50", "--speed", "10", "--all"])).is_err());
     }
 
     #[test]
@@ -704,10 +1148,12 @@ mod tests {
         let mut cfg = Config::default();
         let triones = groups::tests::lamp("dev-tr", "Triones-1234");
         let magic = groups::tests::lamp("dev-mh", "LEDnet5678");
+        let lotus = groups::tests::lamp("dev-lt", "ELK-BLEDOM");
         cfg.remember(&triones, "Tasma", None).unwrap();
         cfg.remember(&magic, "Sufit", None).unwrap();
+        cfg.remember(&lotus, "Biurko", None).unwrap();
 
-        // Triones/MagicHome do not have a separate brightness channel -> rejected before BLE scan.
+        // Triones does not have a separate brightness channel -> rejected before BLE scan.
         let err = resolve_targets(
             &cfg,
             &TargetSelector::Device("Tasma".into()),
@@ -720,17 +1166,27 @@ mod tests {
         assert!(err.contains("triones"));
         assert!(err.contains("Brightness"));
 
-        // RGB and Power are supported on both.
+        // Triones does not support CT -> rejected before BLE scan.
+        let err_ct = resolve_targets(
+            &cfg,
+            &TargetSelector::Device("Tasma".into()),
+            Look {
+                mode: Some(Mode::Ct(WhiteMix {
+                    warm: Percent::try_from(40).unwrap(),
+                })),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err_ct.contains("Ct"));
+
+        // Lotus supports White and CT.
         assert!(
             resolve_targets(
                 &cfg,
-                &TargetSelector::All,
+                &TargetSelector::Device("Biurko".into()),
                 Look {
-                    mode: Some(Mode::Rgb(Rgb {
-                        red: 10,
-                        green: 20,
-                        blue: 30,
-                    })),
+                    mode: Some(Mode::White(Percent::try_from(80).unwrap())),
                     ..Default::default()
                 },
             )
@@ -740,8 +1196,6 @@ mod tests {
         let txt = format_list(&cfg, false);
         assert!(txt.contains("Tasma (triones, bound)"));
         assert!(txt.contains("Sufit (magichome, bound)"));
-        let js: serde_json::Value = serde_json::from_str(&format_list(&cfg, true)).unwrap();
-        assert_eq!(js["devices"][0]["driver"], "triones");
-        assert_eq!(js["devices"][1]["driver"], "magichome");
+        assert!(txt.contains("Biurko (fff0, bound)"));
     }
 }

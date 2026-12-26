@@ -42,6 +42,14 @@ fn model(strings: impl Iterator<Item = String>) -> ModelRc<SharedString> {
     )
 }
 
+pub struct IpcResolvedTarget {
+    pub id: DeviceId,
+    pub alias: String,
+    pub target: Option<groups::Target>,
+    pub binding: Option<lumalink::model::Binding>,
+    pub profile: Option<lumalink::model::Profile>,
+}
+
 impl Library {
     pub fn preferred_adapter(&self) -> Option<String> {
         self.data.settings.adapter.clone()
@@ -49,6 +57,80 @@ impl Library {
 
     pub fn minimize_to_tray(&self) -> bool {
         self.data.settings.minimize_to_tray
+    }
+
+    pub fn scene_names(&self) -> Vec<String> {
+        self.data.scenes.iter().map(|s| s.name.clone()).collect()
+    }
+
+    pub fn prepare_scene_by_name(&self, name: &str) -> Result<Vec<crate::scenes::Play>, String> {
+        let want = name.trim().to_lowercase();
+        let scene = self
+            .data
+            .scenes
+            .iter()
+            .find(|s| s.name.trim().to_lowercase() == want)
+            .ok_or_else(|| format!("Saved scene '{name}' not found."))?;
+        Ok(crate::scenes::prepare(&self.data, &self.rows, scene))
+    }
+
+    pub fn resolve_ipc_targets(
+        &self,
+        selector: &crate::ipc::IpcTarget,
+    ) -> Result<Vec<IpcResolvedTarget>, String> {
+        let ids: Vec<DeviceId> = match selector {
+            crate::ipc::IpcTarget::Device(name) => {
+                let want = name.trim().to_lowercase();
+                let dev = self
+                    .data
+                    .devices
+                    .iter()
+                    .find(|d| d.alias.trim().to_lowercase() == want)
+                    .ok_or_else(|| format!("Saved device '{name}' not found."))?;
+                vec![dev.id()]
+            }
+            crate::ipc::IpcTarget::Group(name) => {
+                let want = name.trim().to_lowercase();
+                let group = self
+                    .data
+                    .groups
+                    .iter()
+                    .find(|g| g.name.trim().to_lowercase() == want)
+                    .ok_or_else(|| format!("Saved group '{name}' not found."))?;
+                group.members().iter().map(|e| e.device).collect()
+            }
+            crate::ipc::IpcTarget::All => {
+                if self.data.devices.is_empty() {
+                    return Err("No saved devices in configuration.".into());
+                }
+                self.data.devices.iter().map(|d| d.id()).collect()
+            }
+        };
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let dev = self
+                .data
+                .devices
+                .iter()
+                .find(|d| d.id() == id)
+                .ok_or_else(|| "Referenced device missing from configuration.".to_string())?;
+            let target = self.rows.iter().find(|r| r.id == id).cloned();
+            let profile = target.as_ref().and_then(|t| t.profile.clone()).or_else(|| {
+                let ble_name = dev.last_ble_name.as_deref()?;
+                match dev.profile_hint.as_ref() {
+                    Some(hint) => lumalink::protocol::profile_for(hint.driver, ble_name),
+                    None => lumalink::protocol::profile(ble_name),
+                }
+            });
+            out.push(IpcResolvedTarget {
+                id,
+                alias: dev.alias.clone(),
+                target,
+                binding: dev.binding.clone(),
+                profile,
+            });
+        }
+        Ok(out)
     }
 
     pub fn set_minimize_to_tray(&mut self, ui: &MainWindow, enabled: bool) {

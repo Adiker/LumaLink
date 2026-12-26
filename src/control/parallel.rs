@@ -442,6 +442,111 @@ pub(super) async fn run(
                         crate::i18n::text("Anulowano wyłącznik czasowy.", "Sleep timer cancelled.")
                             .into();
                 }
+                Request::Ipc(cmd, reply) => match cmd {
+                    IpcCommand::Status => {
+                        let ready_count = lanes
+                            .iter()
+                            .filter(|l| l.report.state == State::Ready)
+                            .count();
+                        let state_str = if ready_count > 0 {
+                            "ready"
+                        } else {
+                            "connecting"
+                        };
+                        let gatt_target = lanes
+                            .iter()
+                            .filter_map(|l| l.session.as_ref().and_then(|s| s.status().gatt_target))
+                            .next()
+                            .map(protocol::GattTarget::label);
+                        let _ = reply.send(crate::ipc::IpcResponse::ok(
+                            state_str,
+                            Some(serde_json::json!({
+                                "state": state_str,
+                                "ready_devices": ready_count,
+                                "total_devices": lanes.len(),
+                                "sleep_active": sleep_deadline.is_some(),
+                                "gatt_target": gatt_target,
+                            })),
+                        ));
+                    }
+                    IpcCommand::Sleep(Some(secs)) => {
+                        sleep_deadline = Some(Instant::now() + Duration::from_secs(secs));
+                        let mins = (secs / 60).max(1);
+                        message = tr_format!(
+                            "Wyłącznik czasowy: wyłączenie za {mins} min.",
+                            "Sleep timer: power off in {mins} min."
+                        );
+                        let _ = reply.send(crate::ipc::IpcResponse::ok(
+                            format!("Sleep timer set for {mins} min."),
+                            Some(serde_json::json!({ "sleep_active": true, "minutes": mins })),
+                        ));
+                    }
+                    IpcCommand::Sleep(None) => {
+                        sleep_deadline = None;
+                        message = crate::i18n::text(
+                            "Anulowano wyłącznik czasowy.",
+                            "Sleep timer cancelled.",
+                        )
+                        .into();
+                        let _ = reply.send(crate::ipc::IpcResponse::ok(
+                            "Sleep timer cancelled.",
+                            Some(serde_json::json!({ "sleep_active": false })),
+                        ));
+                    }
+                    IpcCommand::Apply(batch) => {
+                        let count = batch.len();
+                        let _ = reply.send(crate::ipc::IpcResponse::ok(
+                            format!("Dispatched {count} target(s)."),
+                            Some(serde_json::json!({ "targets": count })),
+                        ));
+                        action = Some(Request::Apply(batch));
+                        continue;
+                    }
+                    IpcCommand::Toggle {
+                        targets,
+                        default_on,
+                    } => {
+                        let any_on = targets.iter().any(|(id, _, _)| {
+                            lanes
+                                .iter()
+                                .find(|l| l.target.id == *id)
+                                .and_then(|l| l.report.values.power())
+                                == Some(true)
+                        });
+                        let any_off = targets.iter().any(|(id, _, _)| {
+                            lanes
+                                .iter()
+                                .find(|l| l.target.id == *id)
+                                .and_then(|l| l.report.values.power())
+                                == Some(false)
+                        });
+                        let next = if any_on {
+                            false
+                        } else if any_off {
+                            true
+                        } else {
+                            default_on
+                        };
+                        let look = lumalink::model::Look {
+                            power: Some(next),
+                            ..Default::default()
+                        };
+                        let plays: Vec<_> = targets
+                            .into_iter()
+                            .map(|(id, target, binding)| Play::new(id, target, binding, look))
+                            .collect();
+                        let count = plays.len();
+                        let _ = reply.send(crate::ipc::IpcResponse::ok(
+                            format!(
+                                "Toggled power {} ({count} target(s)).",
+                                if next { "on" } else { "off" }
+                            ),
+                            Some(serde_json::json!({ "power": next, "targets": count })),
+                        ));
+                        action = Some(Request::Apply(plays));
+                        continue;
+                    }
+                },
                 Request::Stop => {
                     stopping = true;
                     break;

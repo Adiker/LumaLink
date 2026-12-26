@@ -8,6 +8,7 @@ mod cli;
 mod config;
 mod control;
 mod groups;
+mod ipc;
 mod library;
 mod panel;
 mod scenes;
@@ -183,11 +184,23 @@ fn run_window(
     let is_budget = std::env::args_os().nth(1).as_deref() == Some("--budget".as_ref());
     let start_in_tray = std::env::args_os().any(|a| a == "--tray");
 
+    let build_tray_state = {
+        let shared = library.clone();
+        move |status_line: String, sleep_active: bool| tray::TrayState {
+            scenes: shared.lock().unwrap().scene_names(),
+            status_line,
+            sleep_active,
+        }
+    };
+
     let set_tray = {
         let tray_slot = tray_slot.clone();
         let window_visible = window_visible.clone();
         let quitting = quitting.clone();
         let weak = ui.as_weak();
+        let shared = library.clone();
+        let tx_tray = tx.downgrade();
+        let build_tray_state = build_tray_state.clone();
         move |ui: &MainWindow, enable: bool| {
             let mut slot = tray_slot.lock().unwrap();
             if !enable {
@@ -202,10 +215,22 @@ fn run_window(
             let weak_cb = weak.clone();
             let vis_cb = window_visible.clone();
             let quit_cb = quitting.clone();
-            match tray::Tray::start(move |action| {
+            let shared_cb = shared.clone();
+            let tx_cb = tx_tray.clone();
+            let initial = build_tray_state(
+                if ui.get_ready() {
+                    crate::i18n::text("Połączono", "Connected").into()
+                } else {
+                    crate::i18n::text("Bezczynny", "Idle").into()
+                },
+                ui.get_sleep_active(),
+            );
+            match tray::Tray::start(initial, move |action| {
                 let weak_cb = weak_cb.clone();
                 let vis_cb = vis_cb.clone();
                 let quit_cb = quit_cb.clone();
+                let shared_cb = shared_cb.clone();
+                let tx_cb = tx_cb.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak_cb.upgrade() else { return };
                     match action {
@@ -219,6 +244,19 @@ fn run_window(
                             }
                         }
                         tray::TrayAction::Power(on) => ui.invoke_power(on),
+                        tray::TrayAction::Scene(name) => {
+                            if let Ok(plays) =
+                                shared_cb.lock().unwrap().prepare_scene_by_name(&name)
+                                && let Some(tx) = tx_cb.upgrade()
+                            {
+                                let _ = tx.try_send(Request::Apply(plays));
+                            }
+                        }
+                        tray::TrayAction::SleepOff => {
+                            if let Some(tx) = tx_cb.upgrade() {
+                                let _ = tx.try_send(Request::SetSleepTimer(None));
+                            }
+                        }
                         tray::TrayAction::Quit => {
                             quit_cb.store(true, Ordering::Relaxed);
                             let _ = ui.hide();
@@ -293,6 +331,12 @@ fn run_window(
             if let Some((want_tray, adapter)) = imported {
                 set_tray(&ui, want_tray);
                 if let Some(t) = tray_slot.lock().unwrap().as_ref() {
+                    let scenes = shared.lock().unwrap().scene_names();
+                    t.update_state(tray::TrayState {
+                        scenes,
+                        status_line: crate::i18n::text("Bezczynny", "Idle").into(),
+                        sleep_active: ui.get_sleep_active(),
+                    });
                     t.refresh_labels();
                 }
                 if let Some(tx) = tx_import.upgrade() {
@@ -336,10 +380,28 @@ fn run_window(
         });
     }
 
+    let ipc_server = if is_budget || cfg!(test) {
+        None
+    } else {
+        let lib_ipc = library.clone();
+        let tx_ipc = tx.downgrade();
+        let weak_ipc = ui.as_weak();
+        let vis_ipc = window_visible.clone();
+        let handler: ipc::Handler = Arc::new(move |req, reply| {
+            handle_ipc_request(req, reply, &lib_ipc, &tx_ipc, &weak_ipc, &vis_ipc);
+        });
+        ipc::spawn_server(runtime.handle(), handler).ok()
+    };
+
+    let tray_updates = tray_slot.clone();
     let worker = std::thread::Builder::new()
         .name("lumalink-ble".into())
         .spawn(move || {
-            runtime.block_on(control::run(backend, rx, updates(handle, library, history)));
+            runtime.block_on(control::run(
+                backend,
+                rx,
+                updates(handle, library, history, tray_updates),
+            ));
         })
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
     let result = if is_budget {
@@ -347,6 +409,7 @@ fn run_window(
     } else {
         slint::run_event_loop_until_quit()
     };
+    drop(ipc_server);
     tray_slot.lock().unwrap().take();
     drop(tx);
     worker.join().map_err(|_| {
@@ -533,6 +596,7 @@ fn updates(
     weak: slint::Weak<MainWindow>,
     library: library::Shared,
     history: Arc<Mutex<std::collections::VecDeque<String>>>,
+    tray_slot: Arc<Mutex<Option<tray::Tray>>>,
 ) -> impl FnMut(View) {
     let pending = Arc::new(Mutex::new(None));
     move |view| {
@@ -549,9 +613,10 @@ fn updates(
         let slot = pending.clone();
         let history = history.clone();
         let library = library.clone();
+        let tray_slot = tray_slot.clone();
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let view = slot.lock().unwrap().take().unwrap();
-            {
+            let scenes_list = {
                 let mut lib = library.lock().unwrap();
                 lib.scan(&ui, view.devices);
                 lib.reports(&ui, view.reports);
@@ -559,13 +624,29 @@ fn updates(
                     lib.set_adapters(&ui, adapters);
                 }
                 lib.render_playback(&ui);
-            }
+                lib.scene_names()
+            };
             ui.set_idle(view.state == State::Idle);
             ui.set_scanning(view.state == State::Scanning);
             ui.set_ready(view.state == State::Ready);
             ui.set_closing(view.state == State::Closing);
             ui.set_busy_reset(view.busy_reset);
             ui.set_sleep_active(view.sleep_active);
+            if let Some(t) = tray_slot.lock().unwrap().as_ref() {
+                let status_line = match view.state {
+                    State::Ready => crate::i18n::text("Połączono", "Connected"),
+                    State::Connecting => crate::i18n::text("Łączenie…", "Connecting…"),
+                    State::Scanning => crate::i18n::text("Skanowanie…", "Scanning…"),
+                    State::Closing => crate::i18n::text("Rozłączanie…", "Disconnecting…"),
+                    State::Idle => crate::i18n::text("Bezczynny", "Idle"),
+                }
+                .to_string();
+                t.update_state(tray::TrayState {
+                    scenes: scenes_list,
+                    status_line,
+                    sleep_active: view.sleep_active,
+                });
+            }
             ui.set_gatt_target(
                 view.gatt_target
                     .map(lumalink::protocol::GattTarget::label)
@@ -586,6 +667,251 @@ fn updates(
             ui.set_status(view.message.into());
         });
     }
+}
+
+fn handle_ipc_request(
+    req: ipc::IpcRequest,
+    reply: tokio::sync::oneshot::Sender<ipc::IpcResponse>,
+    library: &library::Shared,
+    tx_weak: &mpsc::WeakSender<Request>,
+    weak: &slint::Weak<MainWindow>,
+    window_visible: &Arc<AtomicBool>,
+) {
+    use ipc::{IpcRequest, IpcResponse};
+    use lumalink::model::{EffectKey, EffectKind, Look, Output, WhiteMix};
+
+    let send_ctrl = |cmd: control::IpcCommand, reply: tokio::sync::oneshot::Sender<IpcResponse>| {
+        let Some(tx) = tx_weak.upgrade() else {
+            let _ = reply.send(IpcResponse::err("Bluetooth worker unavailable."));
+            return;
+        };
+        if let Err(err) = tx.try_send(Request::Ipc(cmd, reply))
+            && let Request::Ipc(_, reply) = match err {
+                mpsc::error::TrySendError::Full(r) | mpsc::error::TrySendError::Closed(r) => r,
+            }
+        {
+            let _ = reply.send(IpcResponse::err("Control queue full or closed."));
+        }
+    };
+
+    match req {
+        IpcRequest::Ping => {
+            let _ = reply.send(IpcResponse::ok("pong", None));
+        }
+        IpcRequest::ShowWindow => {
+            let weak_cb = weak.clone();
+            let vis_cb = window_visible.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak_cb.upgrade()
+                    && ui.show().is_ok()
+                {
+                    vis_cb.store(true, Ordering::Relaxed);
+                }
+            });
+            let _ = reply.send(IpcResponse::ok("Window shown.", None));
+        }
+        IpcRequest::Status => send_ctrl(control::IpcCommand::Status, reply),
+        IpcRequest::Sleep { minutes } => {
+            send_ctrl(control::IpcCommand::Sleep(minutes.map(|m| m * 60)), reply);
+        }
+        IpcRequest::Scene { name } => {
+            let prepared = library.lock().unwrap().prepare_scene_by_name(&name);
+            match prepared {
+                Ok(plays) => send_ctrl(control::IpcCommand::Apply(plays), reply),
+                Err(e) => {
+                    let _ = reply.send(IpcResponse::err(e));
+                }
+            }
+        }
+        IpcRequest::Toggle { default_on, target } => {
+            let resolved = library.lock().unwrap().resolve_ipc_targets(&target);
+            match resolved {
+                Ok(list) => {
+                    let targets = list
+                        .into_iter()
+                        .map(|t| (t.id, t.target, t.binding))
+                        .collect();
+                    send_ctrl(
+                        control::IpcCommand::Toggle {
+                            targets,
+                            default_on,
+                        },
+                        reply,
+                    );
+                }
+                Err(e) => {
+                    let _ = reply.send(IpcResponse::err(e));
+                }
+            }
+        }
+        IpcRequest::Power { on, target } => {
+            dispatch_ipc_look(
+                library,
+                &target,
+                |_| {
+                    Ok(Look {
+                        power: Some(on),
+                        ..Default::default()
+                    })
+                },
+                send_ctrl,
+                reply,
+            );
+        }
+        IpcRequest::Rgb {
+            r,
+            g,
+            b,
+            brightness,
+            target,
+        } => {
+            let br = match brightness {
+                Some(v) => match Percent::try_from(v) {
+                    Ok(p) => Some(p),
+                    Err(e) => {
+                        let _ = reply.send(IpcResponse::err(e));
+                        return;
+                    }
+                },
+                None => None,
+            };
+            let look = Look {
+                power: None,
+                brightness: br,
+                mode: Some(Mode::Rgb(Rgb {
+                    red: r,
+                    green: g,
+                    blue: b,
+                })),
+            };
+            dispatch_ipc_look(library, &target, |_| Ok(look), send_ctrl, reply);
+        }
+        IpcRequest::Brightness { level, target } => match Percent::try_from(level) {
+            Ok(p) => {
+                let look = Look {
+                    brightness: Some(p),
+                    ..Default::default()
+                };
+                dispatch_ipc_look(library, &target, |_| Ok(look), send_ctrl, reply);
+            }
+            Err(e) => {
+                let _ = reply.send(IpcResponse::err(e));
+            }
+        },
+        IpcRequest::White { level, target } => match Percent::try_from(level) {
+            Ok(p) => {
+                let look = Look {
+                    mode: Some(Mode::White(p)),
+                    ..Default::default()
+                };
+                dispatch_ipc_look(library, &target, |_| Ok(look), send_ctrl, reply);
+            }
+            Err(e) => {
+                let _ = reply.send(IpcResponse::err(e));
+            }
+        },
+        IpcRequest::Ct { warm, target } => match Percent::try_from(warm) {
+            Ok(p) => {
+                let look = Look {
+                    mode: Some(Mode::Ct(WhiteMix { warm: p })),
+                    ..Default::default()
+                };
+                dispatch_ipc_look(library, &target, |_| Ok(look), send_ctrl, reply);
+            }
+            Err(e) => {
+                let _ = reply.send(IpcResponse::err(e));
+            }
+        },
+        IpcRequest::Effect {
+            id,
+            speed,
+            scene,
+            target,
+        } => {
+            let sp = match speed {
+                Some(v) => match Percent::try_from(v) {
+                    Ok(p) => Some(p),
+                    Err(e) => {
+                        let _ = reply.send(IpcResponse::err(e));
+                        return;
+                    }
+                },
+                None => None,
+            };
+            dispatch_ipc_look(
+                library,
+                &target,
+                |profile| {
+                    let p = profile.ok_or_else(|| {
+                        "Device profile unknown; scan the device first.".to_string()
+                    })?;
+                    let caps = p
+                        .outputs
+                        .get(&Output::Main)
+                        .ok_or_else(|| "Device has no Main output.".to_string())?;
+                    let catalog = caps
+                        .effects
+                        .ok_or_else(|| "Device does not support effects.".to_string())?;
+                    let kind = if scene {
+                        EffectKind::HardwareScene
+                    } else {
+                        EffectKind::Effect
+                    };
+                    let key = EffectKey {
+                        driver: p.key.driver,
+                        catalog,
+                        kind,
+                        id,
+                    };
+                    Ok(Look {
+                        mode: Some(Mode::Effect { key, speed: sp }),
+                        ..Default::default()
+                    })
+                },
+                send_ctrl,
+                reply,
+            );
+        }
+    }
+}
+
+fn dispatch_ipc_look(
+    library: &library::Shared,
+    target: &ipc::IpcTarget,
+    make_look: impl Fn(Option<&lumalink::model::Profile>) -> Result<lumalink::model::Look, String>,
+    send_ctrl: impl FnOnce(control::IpcCommand, tokio::sync::oneshot::Sender<ipc::IpcResponse>),
+    reply: tokio::sync::oneshot::Sender<ipc::IpcResponse>,
+) {
+    let resolved = library.lock().unwrap().resolve_ipc_targets(target);
+    let list = match resolved {
+        Ok(list) => list,
+        Err(e) => {
+            let _ = reply.send(ipc::IpcResponse::err(e));
+            return;
+        }
+    };
+    let mut plays = Vec::with_capacity(list.len());
+    for item in list {
+        let look = match make_look(item.profile.as_ref()) {
+            Ok(l) => l,
+            Err(e) => {
+                let _ = reply.send(ipc::IpcResponse::err(format!("{}: {e}", item.alias)));
+                return;
+            }
+        };
+        if let Some(p) = &item.profile
+            && let Err(e) = p.validate(lumalink::model::Output::Main, &look)
+        {
+            let _ = reply.send(ipc::IpcResponse::err(format!(
+                "Command incompatible with '{}' ({}): {e:?}.",
+                item.alias,
+                lumalink::protocol::driver_name(p.key.driver)
+            )));
+            return;
+        }
+        plays.push(scenes::Play::new(item.id, item.target, item.binding, look));
+    }
+    send_ctrl(control::IpcCommand::Apply(plays), reply);
 }
 
 #[cfg(test)]

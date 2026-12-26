@@ -25,6 +25,16 @@ use tokio::{
     time::{Duration, Instant, timeout},
 };
 
+pub enum IpcCommand {
+    Status,
+    Sleep(Option<u64>),
+    Apply(Vec<crate::scenes::Play>),
+    Toggle {
+        targets: Vec<(DeviceId, Option<Target>, Option<lumalink::model::Binding>)>,
+        default_on: bool,
+    },
+}
+
 pub enum Request {
     Scan,
     Apply(Vec<crate::scenes::Play>),
@@ -37,6 +47,10 @@ pub enum Request {
     SetAdapter(Option<String>),
     RefreshAdapters,
     SetSleepTimer(Option<u64>),
+    Ipc(
+        IpcCommand,
+        tokio::sync::oneshot::Sender<crate::ipc::IpcResponse>,
+    ),
     Stop,
     Send(Command),
 }
@@ -419,6 +433,79 @@ pub async fn run(
                     }
                 }
             }
+            Request::Ipc(cmd, reply) => match cmd {
+                IpcCommand::Status => {
+                    let _ = reply.send(crate::ipc::IpcResponse::ok(
+                        "idle",
+                        Some(serde_json::json!({
+                            "state": "idle",
+                            "ready_devices": 0,
+                            "total_devices": 0,
+                            "sleep_active": false,
+                            "gatt_target": serde_json::Value::Null,
+                        })),
+                    ));
+                    continue;
+                }
+                IpcCommand::Sleep(_) => {
+                    let _ = reply.send(crate::ipc::IpcResponse::err(
+                        "No active session for sleep timer.",
+                    ));
+                    continue;
+                }
+                IpcCommand::Apply(plays) => {
+                    let count = plays.len();
+                    let _ = reply.send(crate::ipc::IpcResponse::ok(
+                        format!("Dispatched {count} target(s)."),
+                        Some(serde_json::json!({ "targets": count })),
+                    ));
+                    let (msg, busy) = parallel::run(
+                        &backend,
+                        Request::Apply(plays),
+                        &mut rx,
+                        &mut show,
+                        candidates.clone(),
+                        &mut stopped,
+                    )
+                    .await;
+                    busy_reset = busy;
+                    msg
+                }
+                IpcCommand::Toggle {
+                    targets,
+                    default_on,
+                } => {
+                    let look = lumalink::model::Look {
+                        power: Some(default_on),
+                        ..Default::default()
+                    };
+                    let plays: Vec<_> = targets
+                        .into_iter()
+                        .map(|(id, target, binding)| {
+                            crate::scenes::Play::new(id, target, binding, look)
+                        })
+                        .collect();
+                    let count = plays.len();
+                    let _ = reply.send(crate::ipc::IpcResponse::ok(
+                        format!(
+                            "Toggled power {} ({count} target(s)).",
+                            if default_on { "on" } else { "off" }
+                        ),
+                        Some(serde_json::json!({ "power": default_on, "targets": count })),
+                    ));
+                    let (msg, busy) = parallel::run(
+                        &backend,
+                        Request::Apply(plays),
+                        &mut rx,
+                        &mut show,
+                        candidates.clone(),
+                        &mut stopped,
+                    )
+                    .await;
+                    busy_reset = busy;
+                    msg
+                }
+            },
             Request::ConnectMany(_)
             | Request::Connect(..)
             | Request::ConnectSaved(_)

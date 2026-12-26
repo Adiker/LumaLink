@@ -1,27 +1,59 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub const MAX_TRAY_SCENES: usize = 16;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrayAction {
     ToggleWindow,
     Power(bool),
+    Scene(String),
+    SleepOff,
     Quit,
 }
 
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub struct TrayState {
+    pub scenes: Vec<String>,
+    pub status_line: String,
+    pub sleep_active: bool,
+}
+
 type Callback = Arc<dyn Fn(TrayAction) + Send + Sync + 'static>;
+type SharedState = Arc<RwLock<TrayState>>;
 
 pub struct Tray {
+    state: SharedState,
     inner: platform::PlatformTray,
 }
 
 impl Tray {
-    pub fn start<F>(on_action: F) -> Result<Self, String>
+    pub fn start<F>(initial: TrayState, on_action: F) -> Result<Self, String>
     where
         F: Fn(TrayAction) + Send + Sync + 'static,
     {
-        let inner = platform::PlatformTray::start(Arc::new(on_action))?;
-        Ok(Self { inner })
+        let mut initial = initial;
+        initial.scenes.truncate(MAX_TRAY_SCENES);
+        let state = Arc::new(RwLock::new(initial));
+        let inner = platform::PlatformTray::start(state.clone(), Arc::new(on_action))?;
+        Ok(Self { state, inner })
+    }
+
+    pub fn update_state(&self, mut next: TrayState) {
+        next.scenes.truncate(MAX_TRAY_SCENES);
+        let changed = {
+            let mut guard = self.state.write().unwrap();
+            if *guard == next {
+                false
+            } else {
+                *guard = next;
+                true
+            }
+        };
+        if changed {
+            self.inner.refresh_labels();
+        }
     }
 
     pub fn refresh_labels(&self) {
@@ -77,7 +109,7 @@ fn icon_pixmap() -> (i32, i32, Vec<u8>) {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::{Callback, TrayAction, icon_pixmap};
+    use super::{Callback, SharedState, TrayAction, TrayState, icon_pixmap};
     use std::{
         collections::HashMap,
         sync::{
@@ -105,6 +137,10 @@ mod platform {
     const MENU_POWER_OFF: i32 = 3;
     const MENU_SEP: i32 = 4;
     const MENU_QUIT: i32 = 5;
+    const MENU_SLEEP_OFF: i32 = 6;
+    const MENU_STATUS: i32 = 10;
+    const MENU_SCENES: i32 = 11;
+    const MENU_SCENE_BASE: i32 = 1000;
 
     struct StatusNotifierItem {
         callback: Callback,
@@ -172,6 +208,7 @@ mod platform {
     }
 
     struct DbusMenu {
+        state: SharedState,
         callback: Callback,
         revision: Arc<AtomicU32>,
     }
@@ -191,9 +228,32 @@ mod platform {
         map
     }
 
-    fn item_props(id: i32) -> MenuProps {
+    fn item_props(id: i32, state: &TrayState) -> MenuProps {
+        if id >= MENU_SCENE_BASE {
+            let idx = (id - MENU_SCENE_BASE) as usize;
+            if let Some(name) = state.scenes.get(idx) {
+                return props(&[
+                    ("label", Value::from(name.as_str())),
+                    ("enabled", Value::from(true)),
+                    ("visible", Value::from(true)),
+                ]);
+            }
+            return HashMap::new();
+        }
         match id {
             0 => props(&[("children-display", Value::from("submenu"))]),
+            MENU_STATUS => {
+                let label = if state.status_line.is_empty() {
+                    "LumaLink".to_string()
+                } else {
+                    format!("LumaLink · {}", state.status_line)
+                };
+                props(&[
+                    ("label", Value::from(label)),
+                    ("enabled", Value::from(false)),
+                    ("visible", Value::from(true)),
+                ])
+            }
             MENU_SHOW_HIDE => props(&[
                 (
                     "label",
@@ -221,6 +281,23 @@ mod platform {
                 ("enabled", Value::from(true)),
                 ("visible", Value::from(true)),
             ]),
+            MENU_SCENES => props(&[
+                ("label", Value::from(crate::i18n::text("Sceny", "Scenes"))),
+                ("children-display", Value::from("submenu")),
+                ("enabled", Value::from(true)),
+                ("visible", Value::from(!state.scenes.is_empty())),
+            ]),
+            MENU_SLEEP_OFF => props(&[
+                (
+                    "label",
+                    Value::from(crate::i18n::text(
+                        "Anuluj wyłącznik czasowy",
+                        "Cancel sleep timer",
+                    )),
+                ),
+                ("enabled", Value::from(true)),
+                ("visible", Value::from(state.sleep_active)),
+            ]),
             MENU_SEP => props(&[
                 ("type", Value::from("separator")),
                 ("visible", Value::from(true)),
@@ -234,9 +311,15 @@ mod platform {
         }
     }
 
-    fn leaf(id: i32) -> OwnedValue {
-        let tuple: MenuItem = (id, item_props(id), Vec::new());
+    fn node(id: i32, state: &TrayState, children: Vec<OwnedValue>) -> OwnedValue {
+        let tuple: MenuItem = (id, item_props(id, state), children);
         OwnedValue::try_from(Value::from(tuple)).expect("dbusmenu tuple converts to OwnedValue")
+    }
+
+    fn scene_children(state: &TrayState) -> Vec<OwnedValue> {
+        (0..state.scenes.len())
+            .map(|idx| node(MENU_SCENE_BASE + idx as i32, state, Vec::new()))
+            .collect()
     }
 
     #[interface(name = "com.canonical.dbusmenu")]
@@ -267,19 +350,30 @@ mod platform {
             _recursion_depth: i32,
             _property_names: Vec<String>,
         ) -> (u32, MenuItem) {
-            let children = if parent_id == 0 {
-                vec![
-                    leaf(MENU_SHOW_HIDE),
-                    leaf(MENU_POWER_ON),
-                    leaf(MENU_POWER_OFF),
-                    leaf(MENU_SEP),
-                    leaf(MENU_QUIT),
-                ]
-            } else {
-                Vec::new()
+            let state = self.state.read().unwrap().clone();
+            let children = match parent_id {
+                0 => {
+                    let mut items = vec![
+                        node(MENU_STATUS, &state, Vec::new()),
+                        node(MENU_SHOW_HIDE, &state, Vec::new()),
+                        node(MENU_POWER_ON, &state, Vec::new()),
+                        node(MENU_POWER_OFF, &state, Vec::new()),
+                    ];
+                    if !state.scenes.is_empty() {
+                        items.push(node(MENU_SCENES, &state, scene_children(&state)));
+                    }
+                    if state.sleep_active {
+                        items.push(node(MENU_SLEEP_OFF, &state, Vec::new()));
+                    }
+                    items.push(node(MENU_SEP, &state, Vec::new()));
+                    items.push(node(MENU_QUIT, &state, Vec::new()));
+                    items
+                }
+                MENU_SCENES => scene_children(&state),
+                _ => Vec::new(),
             };
             let rev = self.revision.load(Ordering::Relaxed);
-            (rev, (parent_id, item_props(parent_id), children))
+            (rev, (parent_id, item_props(parent_id, &state), children))
         }
 
         fn get_group_properties(
@@ -287,11 +381,15 @@ mod platform {
             ids: Vec<i32>,
             _property_names: Vec<String>,
         ) -> Vec<(i32, MenuProps)> {
-            ids.into_iter().map(|id| (id, item_props(id))).collect()
+            let state = self.state.read().unwrap().clone();
+            ids.into_iter()
+                .map(|id| (id, item_props(id, &state)))
+                .collect()
         }
 
         fn get_property(&self, id: i32, name: &str) -> OwnedValue {
-            item_props(id)
+            let state = self.state.read().unwrap().clone();
+            item_props(id, &state)
                 .remove(name)
                 .unwrap_or_else(|| OwnedValue::try_from(Value::from("")).unwrap())
         }
@@ -300,10 +398,19 @@ mod platform {
             if event_id != "clicked" {
                 return;
             }
+            if id >= MENU_SCENE_BASE {
+                let idx = (id - MENU_SCENE_BASE) as usize;
+                let scene = self.state.read().unwrap().scenes.get(idx).cloned();
+                if let Some(name) = scene {
+                    (self.callback)(TrayAction::Scene(name));
+                }
+                return;
+            }
             match id {
                 MENU_SHOW_HIDE => (self.callback)(TrayAction::ToggleWindow),
                 MENU_POWER_ON => (self.callback)(TrayAction::Power(true)),
                 MENU_POWER_OFF => (self.callback)(TrayAction::Power(false)),
+                MENU_SLEEP_OFF => (self.callback)(TrayAction::SleepOff),
                 MENU_QUIT => (self.callback)(TrayAction::Quit),
                 _ => {}
             }
@@ -338,7 +445,7 @@ mod platform {
     }
 
     impl PlatformTray {
-        pub fn start(callback: Callback) -> Result<Self, String> {
+        pub fn start(state: SharedState, callback: Callback) -> Result<Self, String> {
             let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
             let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<TrayCmd>();
             let seq = INSTANCE.fetch_add(1, Ordering::Relaxed);
@@ -363,6 +470,7 @@ mod platform {
                             pixmap: icon_pixmap(),
                         };
                         let menu = DbusMenu {
+                            state,
                             callback,
                             revision: revision.clone(),
                         };
@@ -457,7 +565,7 @@ mod platform {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{Callback, TrayAction, icon_pixmap};
+    use super::{Callback, SharedState, TrayAction, icon_pixmap};
     use std::{
         ffi::c_void,
         ptr,
@@ -491,6 +599,8 @@ mod platform {
     const NIF_TIP: u32 = 0x0000_0004;
 
     const MF_STRING: u32 = 0x0000_0000;
+    const MF_GRAYED: u32 = 0x0000_0001;
+    const MF_POPUP: u32 = 0x0000_0010;
     const MF_SEPARATOR: u32 = 0x0000_0800;
     const TPM_BOTTOMALIGN: u32 = 0x0020;
     const TPM_LEFTALIGN: u32 = 0x0000;
@@ -502,6 +612,13 @@ mod platform {
     const CMD_POWER_ON: usize = 1002;
     const CMD_POWER_OFF: usize = 1003;
     const CMD_QUIT: usize = 1004;
+    const CMD_SLEEP_OFF: usize = 1005;
+    const CMD_SCENE_BASE: usize = 2000;
+
+    struct TrayContext {
+        state: SharedState,
+        callback: Callback,
+    }
 
     #[repr(C)]
     struct Point {
@@ -654,10 +771,10 @@ mod platform {
         let hdr = BitmapInfoHeader {
             bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
             bi_width: w,
-            bi_height: -h, // top-down DIB
+            bi_height: -h,
             bi_planes: 1,
             bi_bit_count: 32,
-            bi_compression: 0, // BI_RGB
+            bi_compression: 0,
             bi_size_image: 0,
             bi_x_pels_per_meter: 0,
             bi_y_pels_per_meter: 0,
@@ -671,7 +788,6 @@ mod platform {
         }
         let dst = unsafe { std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize) };
         for (src_px, dst_px) in argb.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
-            // ARGB -> BGRA for Windows 32-bit DIB
             dst_px[0] = src_px[3];
             dst_px[1] = src_px[2];
             dst_px[2] = src_px[1];
@@ -711,21 +827,32 @@ mod platform {
         w_param: Wparam,
         l_param: Lparam,
     ) -> Lresult {
-        let cb_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Callback;
+        let ctx_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const TrayContext;
         match msg {
             WM_TRAYICON => {
                 let event = (l_param as u32) & 0xFFFF;
                 if event == WM_LBUTTONUP {
-                    if !cb_ptr.is_null() {
-                        let cb = unsafe { &*cb_ptr };
-                        cb(TrayAction::ToggleWindow);
+                    if !ctx_ptr.is_null() {
+                        let ctx = unsafe { &*ctx_ptr };
+                        (ctx.callback)(TrayAction::ToggleWindow);
                     }
                     return 0;
                 }
                 if event == WM_RBUTTONUP {
+                    let state = if !ctx_ptr.is_null() {
+                        let ctx = unsafe { &*ctx_ptr };
+                        ctx.state.read().unwrap().clone()
+                    } else {
+                        Default::default()
+                    };
                     unsafe {
                         let menu = CreatePopupMenu();
                         if menu != 0 {
+                            let status_txt = if state.status_line.is_empty() {
+                                wide("LumaLink")
+                            } else {
+                                wide(&format!("LumaLink · {}", state.status_line))
+                            };
                             let show = wide(crate::i18n::text(
                                 "Pokaż / Ukryj LumaLink",
                                 "Show / Hide LumaLink",
@@ -733,9 +860,38 @@ mod platform {
                             let on = wide(crate::i18n::text("Włącz światło", "Power on"));
                             let off = wide(crate::i18n::text("Wyłącz światło", "Power off"));
                             let quit = wide(crate::i18n::text("Zakończ", "Quit"));
+                            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status_txt.as_ptr());
                             AppendMenuW(menu, MF_STRING, CMD_TOGGLE, show.as_ptr());
                             AppendMenuW(menu, MF_STRING, CMD_POWER_ON, on.as_ptr());
                             AppendMenuW(menu, MF_STRING, CMD_POWER_OFF, off.as_ptr());
+                            if !state.scenes.is_empty() {
+                                let sub = CreatePopupMenu();
+                                if sub != 0 {
+                                    for (idx, name) in state.scenes.iter().enumerate() {
+                                        let label = wide(name);
+                                        AppendMenuW(
+                                            sub,
+                                            MF_STRING,
+                                            CMD_SCENE_BASE + idx,
+                                            label.as_ptr(),
+                                        );
+                                    }
+                                    let scenes_lbl = wide(crate::i18n::text("Sceny", "Scenes"));
+                                    AppendMenuW(
+                                        menu,
+                                        MF_STRING | MF_POPUP,
+                                        sub as usize,
+                                        scenes_lbl.as_ptr(),
+                                    );
+                                }
+                            }
+                            if state.sleep_active {
+                                let sleep_lbl = wide(crate::i18n::text(
+                                    "Anuluj wyłącznik czasowy",
+                                    "Cancel sleep timer",
+                                ));
+                                AppendMenuW(menu, MF_STRING, CMD_SLEEP_OFF, sleep_lbl.as_ptr());
+                            }
                             AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
                             AppendMenuW(menu, MF_STRING, CMD_QUIT, quit.as_ptr());
                             let mut pt = Point { x: 0, y: 0 };
@@ -757,14 +913,24 @@ mod platform {
                 }
             }
             WM_COMMAND => {
-                if !cb_ptr.is_null() {
-                    let cb = unsafe { &*cb_ptr };
-                    match w_param & 0xFFFF {
-                        CMD_TOGGLE => cb(TrayAction::ToggleWindow),
-                        CMD_POWER_ON => cb(TrayAction::Power(true)),
-                        CMD_POWER_OFF => cb(TrayAction::Power(false)),
-                        CMD_QUIT => cb(TrayAction::Quit),
-                        _ => {}
+                if !ctx_ptr.is_null() {
+                    let ctx = unsafe { &*ctx_ptr };
+                    let cmd = w_param & 0xFFFF;
+                    if cmd >= CMD_SCENE_BASE {
+                        let idx = cmd - CMD_SCENE_BASE;
+                        let scene = ctx.state.read().unwrap().scenes.get(idx).cloned();
+                        if let Some(name) = scene {
+                            (ctx.callback)(TrayAction::Scene(name));
+                        }
+                    } else {
+                        match cmd {
+                            CMD_TOGGLE => (ctx.callback)(TrayAction::ToggleWindow),
+                            CMD_POWER_ON => (ctx.callback)(TrayAction::Power(true)),
+                            CMD_POWER_OFF => (ctx.callback)(TrayAction::Power(false)),
+                            CMD_SLEEP_OFF => (ctx.callback)(TrayAction::SleepOff),
+                            CMD_QUIT => (ctx.callback)(TrayAction::Quit),
+                            _ => {}
+                        }
                     }
                 }
                 return 0;
@@ -800,7 +966,7 @@ mod platform {
     }
 
     impl PlatformTray {
-        pub fn start(callback: Callback) -> Result<Self, String> {
+        pub fn start(state: SharedState, callback: Callback) -> Result<Self, String> {
             let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<Hwnd, String>>(1);
             let worker = thread::Builder::new()
                 .name("lumalink-tray".into())
@@ -838,7 +1004,7 @@ mod platform {
                         let _ = ready_tx.send(Err("Failed to create tray message window.".into()));
                         return;
                     }
-                    let boxed = Box::new(callback);
+                    let boxed = Box::new(TrayContext { state, callback });
                     let raw = Box::into_raw(boxed);
                     SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
 
@@ -912,12 +1078,12 @@ mod platform {
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 mod platform {
-    use super::Callback;
+    use super::{Callback, SharedState};
 
     pub struct PlatformTray;
 
     impl PlatformTray {
-        pub fn start(_callback: Callback) -> Result<Self, String> {
+        pub fn start(_state: SharedState, _callback: Callback) -> Result<Self, String> {
             Err("System tray is not supported on this platform.".into())
         }
 
@@ -929,7 +1095,7 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
-    use super::icon_pixmap;
+    use super::{MAX_TRAY_SCENES, TrayState, icon_pixmap};
 
     #[test]
     fn tray_icon_pixmap_is_22x22_argb32() {
@@ -941,5 +1107,17 @@ mod tests {
         assert_eq!(&bytes[center..center + 4], &[255, 255, 255, 255]);
         // Corner pixel (0,0) should be transparent.
         assert_eq!(bytes[0], 0);
+    }
+
+    #[test]
+    fn tray_state_tracks_scenes_and_status() {
+        let mut s = TrayState {
+            scenes: (0..20).map(|i| format!("Scene {i}")).collect(),
+            status_line: "Ready".into(),
+            sleep_active: true,
+        };
+        s.scenes.truncate(MAX_TRAY_SCENES);
+        assert_eq!(s.scenes.len(), MAX_TRAY_SCENES);
+        assert!(s.sleep_active);
     }
 }

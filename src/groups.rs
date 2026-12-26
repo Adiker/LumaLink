@@ -225,6 +225,12 @@ impl Values {
         };
         self.0[index] = Some(cmd);
     }
+    pub fn power(&self) -> Option<bool> {
+        match self.0[0] {
+            Some(Command::Power(on)) => Some(on),
+            _ => None,
+        }
+    }
     pub fn differences(values: &[&Self]) -> String {
         let Some(first) = values.first() else {
             return String::new();
