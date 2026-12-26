@@ -1,3 +1,8 @@
+# LumaLink 0.4.1
+
+- Naprawiono artefakty i przekłamania renderowania interfejsu w rendererze Software na Waylandzie przy skalowaniu innym niż 100% oraz przenoszeniu okna między monitorami o różnym DPI (obejście braku zerowania wieku bufora przy zmianie rozmiaru w `softbuffer 0.4.8` przez wymuszenie pełnego przerysowania obu naprzemiennych buforów).
+- Poprawiono responsywne skalowanie interfejsu przy powiększaniu i maksymalizacji okna (usunięcie sztywnego limitu szerokości treści, płynne skalowanie pola wyboru koloru HSV, odstępów suwaków, panelu Diagnostyki, pola historii zdarzeń, przeglądarki licencji oraz podglądu `--probe`) przy zachowaniu zużycia RAM i CPU w budżecie.
+
 # LumaLink 0.4.0
 
 - Przebudowano warstwę protokołów na statyczny rejestr wieloprotokołowy (bez narzutu sterty dla nieużywanych sterowników) i dodano eksperymentalną obsługę kontrolerów **Triones / HappyLighting** (`FFD5/FFD9`) oraz **Magic Home / Zengge BLE** (`FFE5/FFE9`) wraz z katalogiem 20 wbudowanych efektów.
