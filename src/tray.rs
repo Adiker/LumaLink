@@ -787,7 +787,12 @@ mod platform {
             return (unsafe { LoadIconW(0, IDI_APPLICATION) }, false);
         }
         let dst = unsafe { std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize) };
-        for (src_px, dst_px) in argb.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+        for (src_px, dst_px) in argb
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(dst.as_chunks_mut::<4>().0.iter_mut())
+        {
             dst_px[0] = src_px[3];
             dst_px[1] = src_px[2];
             dst_px[2] = src_px[1];

@@ -13,6 +13,7 @@ use tokio::{
 
 pub const MAX_FRAME_BYTES: usize = 16 * 1024;
 const SERVER_READ_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(unix)]
 const CLIENT_CONNECT_TIMEOUT: Duration = Duration::from_millis(150);
 const CLIENT_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
