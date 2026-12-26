@@ -103,17 +103,22 @@ plikach wskazuje commit, z którego zbudowano program. Okno „Licencje i kod
   AppImage ma siedem dodatkowych archiwów źródłowe. NSIS zawiera startup.json
   obok instalatora. [Odbiór](release.md) opisuje interpretację wyników.
 
-### Automatyczna publikacja lumalink-bin
+### Automatyczna publikacja lumalink i lumalink-bin
 
-[Publish lumalink-bin](../.github/workflows/aur-bin.yml) uruchamia się po
+[Publish AUR packages](../.github/workflows/aur.yml) uruchamia się po
 opublikowaniu stabilnego wydania GitHub z tagiem `vX.Y.Z`. Przed publikacją
-dołącz do szkicu wydania `lumalink-X.Y.Z-1-x86_64.pkg.tar.zst` i `SHA256SUMS`.
-Workflow korzysta z receptury z main, sprawdza sumę i metadane, buduje pakiet
-w Arch Linux i porównuje plik wykonywalny z oryginałem. Do AUR wysyła
-tylko PKGBUILD i .SRCINFO. Warianty lumalink i lumalink-git pozostają ręczne.
+dołącz do szkicu wydania `lumalink-X.Y.Z.tar.gz` z zadania source,
+`lumalink-X.Y.Z-1-x86_64.pkg.tar.zst` i `SHA256SUMS` z sumami obu plików.
+
+Dwa niezależne zadania korzystają z szablonów z main, sprawdzają SHA-256
+i budują pakiety bez dostępu do sieci w Arch Linux. Dla lumalink workflow
+kompiluje źródła przez Cargo i porównuje REVISION z archiwum. Dla lumalink-bin
+porównuje plik wykonywalny z oryginałem. Po sprawdzeniu metadanych każdy
+wariant wysyła tylko PKGBUILD i .SRCINFO do swojego repozytorium AUR.
+Publikacja lumalink-git pozostaje ręczna.
 
 Aby ponowić publikację, uruchom z main
-`gh workflow run aur-bin.yml --ref main -f tag=v0.3.0`, podając właściwy tag.
+`gh workflow run aur.yml --ref main -f tag=v0.3.0`, podając właściwy tag.
 Identyczna wersja i receptura kończą zadanie bez commita. Rozbieżności dla tej
 samej wersji lub próba cofnięcia wersji powodują błąd.
 
