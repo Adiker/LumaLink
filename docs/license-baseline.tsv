@@ -170,7 +170,7 @@ memmap2	0.9.12	R	R	R	MIT OR Apache-2.0
 memoffset	0.9.1	R	R	R	MIT
 miniz_oxide	0.8.9	R	R	R	MIT OR Zlib OR Apache-2.0
 miniz_oxide	0.9.1	R	R	R	MIT OR Zlib OR Apache-2.0
-mio	1.2.6	R	-	-	MIT
+mio	1.2.6	R	R	R	MIT
 moxcms	0.8.2	R	R	R	BSD-3-Clause OR Apache-2.0
 muda	0.21.2	-	R	R	Apache-2.0 OR MIT
 natord	1.0.9	B	B	B	MIT
@@ -259,7 +259,7 @@ smol_str	0.2.2	R	R	R	MIT OR Apache-2.0
 smol_str	0.3.7	B	B	B	MIT OR Apache-2.0
 snafu-derive	0.8.9	B	B	B	MIT OR Apache-2.0
 snafu	0.8.9	B	B	B	MIT OR Apache-2.0
-socket2	0.6.7	R	-	-	MIT OR Apache-2.0
+socket2	0.6.7	R	R	R	MIT OR Apache-2.0
 softbuffer	0.4.8	R	R	R	MIT OR Apache-2.0
 spin_on	0.1.1	B	B	B	Apache-2.0 OR MIT
 stable_deref_trait	1.2.1	R	R	R	MIT OR Apache-2.0
