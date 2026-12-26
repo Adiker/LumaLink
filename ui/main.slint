@@ -309,13 +309,11 @@ export component MainWindow inherits Window {
             if root.probe: HorizontalLayout {
                 alignment: center;
                 VerticalLayout {
-                    width: min(760px, root.width - 80px);
+                    width: min(1200px, root.width - 80px);
                     spacing: 24px;
                     Text { text: @tr("Rendering preview"); font-size: 30px; font-weight: 700; color: Palette.foreground; }
                     Rectangle {
-                        min-height: 144px;
-                        max-height: 248px;
-                        preferred-height: 240px;
+                        height: clamp(root.height * 0.36, 144px, 420px);
                         border-radius: 20px;
                         background: @linear-gradient(110deg, #23135c 0%, #6448eb 23%, #009ebf 47%, #45dfb8 64%, #ffdb82 85%, #ff7157 100%);
                         for i in 23 : Rectangle {
@@ -343,10 +341,10 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
                 VerticalLayout {
                     x: (parent.width - self.width)/2;
-                    width: min(root.side ? 1240px : 900px, parent.width - 16px);
+                    width: max(0px, parent.width - 12px);
                     alignment: start;
                     padding-top: 6px;
-                    spacing: root.height < 630px ? 8px : 18px;
+                    spacing: clamp((root.height - 480px) / 14, 8px, 22px);
                     HorizontalLayout {
                         spacing: 12px;
                         RowText { text: root.multi ? @tr("Group") : root.family == "" ? @tr("Device") : root.family; font-size: 19px; font-weight: 700; }
@@ -644,7 +642,7 @@ export component MainWindow inherits Window {
                         if !root.manage && (root.page == 0 || root.side): VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: start;
-                            spacing: root.height < 630px ? 8px : 14px;
+                            spacing: clamp((root.height - 480px) / 16, 8px, 20px);
                             HorizontalLayout {
                                 height: 34px;
                                 spacing: 8px;
@@ -664,10 +662,10 @@ export component MainWindow inherits Window {
                             if root.tab == 0: HorizontalLayout {
                                 spacing: 20px;
                                 VerticalLayout {
-                                    width: min(300px,(root.width - (root.side ? 400px : 0px)) * 0.34);
+                                    width: clamp((root.width - (root.side ? 420px : 0px)) * 0.36, 220px, 640px);
                                     spacing: 8px;
                                     Rectangle {
-                                        height: root.height < 630px ? 106px : 176px;
+                                        height: root.height < 630px ? 106px : clamp(root.height - 530px, 176px, 560px);
                                         background: @linear-gradient(90deg,white,root.hue-color);
                                         Rectangle { background: @linear-gradient(180deg,transparent,black); }
                                         Rectangle {
@@ -706,7 +704,7 @@ export component MainWindow inherits Window {
                                     }
                                 }
                                 VerticalLayout {
-                                    spacing: root.height < 630px ? 6px : 8px;
+                                    spacing: clamp((root.height - 540px) / 14, 6px, 34px);
                                     HorizontalLayout {
                                         height: 34px;
                                         RowText { text: @tr("RGB colour"); font-size: 18px; font-weight: 700; }
@@ -818,8 +816,8 @@ export component MainWindow inherits Window {
                             Text { text: @tr("The preview and sliders show your selection. The controller does not report the light’s state."); color: Palette.foreground; opacity: 0.8; wrap: word-wrap; }
                         }
                         if root.page == 1: VerticalLayout {
-                            max-width: root.side ? 330px : 900px;
-                            min-width: root.side ? 330px : 0px;
+                            max-width: root.side ? clamp(root.width * 0.30, 330px, 540px) : parent.width;
+                            min-width: root.side ? clamp(root.width * 0.28, 330px, 500px) : 0px;
                             alignment: start;
                             spacing: 10px;
                             Text { text: @tr("Diagnostics  ·  ") + root.renderer + "  ·  " + round(root.scale*100) + "%"; wrap: word-wrap; font-size: 18px; font-weight: 700; color: Palette.foreground; }
@@ -882,7 +880,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             Text { text: @tr("History without names or addresses · newest events first"); color: Palette.foreground; wrap: word-wrap; }
-                            TextEdit { accessible-label: @tr("Event history"); height: root.side ? 240px : 174px; read-only: true; text: root.history; }
+                            TextEdit { accessible-label: @tr("Event history"); height: root.side ? clamp(root.height - 440px, 240px, 640px) : clamp(root.height - 500px, 174px, 560px); read-only: true; text: root.history; }
                             HorizontalLayout {
                                 spacing: 8px;
                                 Button { text: @tr("Copy diagnostic report"); clicked => { root.copy-diagnostics(); } }
@@ -900,7 +898,7 @@ export component MainWindow inherits Window {
                             Button { text: @tr("Open source code"); clicked => {root.open-source();} }
                         }
                         docs := ComboBox { accessible-label: @tr("Select document"); model: root.documents; }
-                        TextEdit { accessible-label: @tr("Licence text"); height: 210px; read-only: true; text: root.document(docs.current-index); }
+                        TextEdit { accessible-label: @tr("Licence text"); height: clamp(root.height - 420px, 210px, 800px); read-only: true; text: root.document(docs.current-index); }
                         Button { text: @tr("Back to controls"); clicked => {root.page=0;} }
                     }
                 }
