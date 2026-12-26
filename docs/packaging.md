@@ -103,6 +103,25 @@ plikach wskazuje commit, z którego zbudowano program. Okno „Licencje i kod
   AppImage ma siedem dodatkowych archiwów źródłowe. NSIS zawiera startup.json
   obok instalatora. [Odbiór](release.md) opisuje interpretację wyników.
 
+### Automatyczna publikacja lumalink-bin
+
+[Publish lumalink-bin](../.github/workflows/aur-bin.yml) uruchamia się po
+opublikowaniu stabilnego wydania GitHub z tagiem `vX.Y.Z`. Przed publikacją
+dołącz do szkicu wydania `lumalink-X.Y.Z-1-x86_64.pkg.tar.zst` i `SHA256SUMS`.
+Workflow korzysta z receptury z main, sprawdza sumę i metadane, buduje pakiet
+w Arch Linux i porównuje plik wykonywalny z oryginałem. Do AUR wysyła
+tylko PKGBUILD i .SRCINFO. Warianty lumalink i lumalink-git pozostają ręczne.
+
+Aby ponowić publikację, uruchom z main
+`gh workflow run aur-bin.yml --ref main -f tag=v0.3.0`, podając właściwy tag.
+Identyczna wersja i receptura kończą zadanie bez commita. Rozbieżności dla tej
+samej wersji lub próba cofnięcia wersji powodują błąd.
+
+Środowisko GitHub Actions `aur` dopuszcza gałąź main i tagi `v*`.
+Sekret `AUR_SSH_KEY` zawiera osobny klucz prywatny SSH, którego klucz
+publiczny musi znajdować się na koncie opiekuna w AUR. Klucz hosta AUR
+jest zapisany w workflow.
+
 ### Receptury AUR
 
 Do próby przed wydaniem umieść zweryfikowane archiwum z zadania source

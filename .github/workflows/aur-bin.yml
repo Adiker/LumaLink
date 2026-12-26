@@ -1,0 +1,79 @@
+name: Publish lumalink-bin
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: aur-lumalink-bin
+
+jobs:
+  publish:
+    if: github.repository == 'Adiker/LumaLink' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    environment: aur
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Download stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$TAG" --json isDraft,isPrerelease,tagName |
+            jq -e --arg tag "$TAG" '.tagName == $tag and (.isDraft or .isPrerelease | not)'
+          mkdir build
+          gh release download "$TAG" -D build -p SHA256SUMS \
+            -p "lumalink-${TAG#v}-1-x86_64.pkg.tar.zst"
+      - name: Verify release and build lumalink-bin in Arch
+        run: |
+          docker run --rm --network none -v "$PWD/packaging:/work/packaging:ro" \
+            -v "$PWD/build:/work/build" -w /work -e TAG \
+            archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a \
+            bash -ec 'useradd -m -u "$(stat -c %u build)" builder
+              runuser -u builder -- bash packaging/build-aur-bin.sh "${TAG#v}" build'
+      - name: Publish recipe to AUR
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$AUR_SSH_KEY" > "$ssh_dir/key"
+          unset AUR_SSH_KEY
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+          git clone --branch master ssh://aur@aur.archlinux.org/lumalink-bin.git aur
+          current=$(awk '$1 == "pkgver" {print $3}' aur/.SRCINFO)
+          [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${TAG#v}
+          if [[ $current == "$version" ]]; then
+            cmp build/PKGBUILD aur/PKGBUILD
+            cmp build/.SRCINFO aur/.SRCINFO
+            echo "Already published $TAG"
+            exit 0
+          fi
+          if ! printf '%s\n' "$current" "$version" | sort -VC; then
+            echo "Refusing downgrade from $current to $version"
+            exit 1
+          fi
+          cp build/PKGBUILD build/.SRCINFO aur/
+          cd aur
+          git add PKGBUILD .SRCINFO
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update prebuilt LumaLink to $version"
+          git push origin HEAD:master
