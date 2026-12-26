@@ -175,6 +175,8 @@ impl WhiteMix {
 #[serde(deny_unknown_fields)]
 pub enum Driver {
     Fff0,
+    Triones,
+    MagicHome,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -189,6 +191,8 @@ pub struct ProfileKey {
 pub enum Catalog {
     Melk,
     Lotus,
+    Triones,
+    MagicHome,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

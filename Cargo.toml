@@ -1,6 +1,6 @@
 [package]
 name = "lumalink"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Desktop controller for Bluetooth Low Energy lights"
@@ -20,12 +20,12 @@ serde_json = "=1.0.157"
 slint = { version = "=1.19.1", default-features = false, features = [
     "std", "compat-1-18", "backend-winit", "accessibility",
 ] }
-tokio = { version = "=1.54.2", features = ["rt", "time", "sync", "macros"] }
+tokio = { version = "=1.54.2", features = ["rt", "time", "sync", "macros", "net"] }
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-tokio = { version = "=1.54.2", features = ["net"] }
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

@@ -142,6 +142,8 @@ fn family(ui: &MainWindow) -> Option<Catalog> {
     match ui.get_family().as_str() {
         "MELK" => Some(Catalog::Melk),
         "Lotus" => Some(Catalog::Lotus),
+        "Triones" => Some(Catalog::Triones),
+        "MagicHome" => Some(Catalog::MagicHome),
         _ => None,
     }
 }
@@ -159,10 +161,13 @@ pub fn capabilities(ui: &MainWindow, caps: lumalink::model::Capabilities) {
         match caps.effects {
             Some(Catalog::Melk) => "MELK",
             Some(Catalog::Lotus) => "Lotus",
+            Some(Catalog::Triones) => "Triones",
+            Some(Catalog::MagicHome) => "MagicHome",
             None => "",
         }
         .into(),
     );
+    ui.set_can_brightness(caps.brightness.is_some());
     ui.set_can_white(caps.white);
     ui.set_can_ct(caps.ct);
     ui.set_can_mic(caps.microphone);
@@ -414,13 +419,21 @@ pub fn diagnostic_report(ui: &MainWindow, events: &[String]) -> String {
     let scale = (ui.window().scale_factor() * 100.0).round() as i32;
     let family = ui.get_family();
     let profile = if ui.get_multi() && ui.get_target_count() > 0 && family.is_empty() {
-        "fff0 / mixed".to_string()
+        "mixed".to_string()
     } else if family.is_empty() {
         "none".to_string()
     } else {
-        format!("fff0 / {family}")
+        match family.as_str() {
+            "MELK" | "Lotus" => format!("fff0 / {family}"),
+            "Triones" => "triones / Triones".to_string(),
+            "MagicHome" => "magichome / MagicHome".to_string(),
+            other => other.to_string(),
+        }
     };
-    let mut caps = vec!["RGB", "Brightness"];
+    let mut caps = vec!["RGB"];
+    if ui.get_can_brightness() {
+        caps.push("Brightness");
+    }
     if ui.get_can_white() {
         caps.push("W");
     }
@@ -601,7 +614,7 @@ pub(crate) mod tests {
             (PermissionDenied, "uprawnienia"),
             (AdapterUnavailable, "adaptera"),
             (Disconnected, "Utracono"),
-            (ProfileMismatch, "FFF3"),
+            (ProfileMismatch, "GATT"),
             (Timeout(Phase::Connect), "zasięg"),
             (Timeout(Phase::Write), "Sprawdź światło"),
         ] {

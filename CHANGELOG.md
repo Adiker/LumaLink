@@ -1,3 +1,13 @@
+# LumaLink 0.4.0
+
+- Przebudowano warstwę protokołów na statyczny rejestr wieloprotokołowy (bez narzutu sterty dla nieużywanych sterowników) i dodano eksperymentalną obsługę kontrolerów **Triones / HappyLighting** (`FFD5/FFD9`) oraz **Magic Home / Zengge BLE** (`FFE5/FFE9`) wraz z katalogiem 20 wbudowanych efektów.
+- Dodano bezokienkowy tryb wiersza poleceń **`lumalink ctl`** (`list`, `status`, `show`, `scene`, `power`, `toggle`, `rgb`, `brightness`, `white`, `ct`, `effect`, `sleep`, `--standalone`) uruchamiany przed inicjalizacją GUI (~15 MiB RSS), z walidacją możliwości profilu przed skanowaniem BLE oraz równoległym fan-outem w trybie standalone.
+- Dodano **lokalny serwer IPC** (Unix domain socket `0600` na Linuksie, lokalny Named Pipe na Windows, zero nowych zależności), dzięki któremu `lumalink ctl` kieruje polecenia bezpośrednio do działającej instancji GUI/zasobnika bez konfliktu BLE `Busy`.
+- Dodano **zasobnik systemowy v2** (natywny D-Bus `StatusNotifierItem` / `dbusmenu` na Linuksie z dynamicznym podmenu **Sceny**, statusem i odświeżaniem języka oraz Win32 `Shell_NotifyIconW` z własną ikoną LumaLink na Windows), opcję minimalizacji do zasobnika oraz flagę startową `--tray`.
+- Dodano **automatyzację pulpitu i harmonogramy offline**: przełącznik autostartu w zasobniku, wyzwalacze blokady ekranu i uśpienia systemu (ScreenSaver / `logind` na Linuksie, WTS / PowerBroadcast na Windows), harmonogramy czasowe oraz kalkulator wschodu i zachodu słońca NOAA działający w 100% offline.
+- Dodano **wyłącznik czasowy** (sleep timer) dla aktywnych sesji oraz **eksport i import kopii konfiguracji** w formacie JSON (z opcjonalnym czyszczeniem powiązań BLE i identyfikatora adaptera).
+- Zaktualizowano komunikaty skanowania, diagnostyki i błędów GATT do modelu wieloprotokołowego oraz naprawiono synchronizację zasobnika i adaptera po imporcie konfiguracji i zmianie języka.
+
 # LumaLink 0.3.0
 
 - Zmniejszono zużycie pamięci RAM na ekranach 100%, 150% i 200% (profil wydania z LTO i `opt-level = "z"`, bezalokacyjny katalog efektów, leniwe ładowanie historii Diagnostyki oraz zwarty domyślny rozmiar okna `960×660` przy zachowaniu pełnej funkcjonalności i skalowania). Rozmiar pliku binarnego spadł o ponad 60%.

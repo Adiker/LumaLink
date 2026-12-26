@@ -502,8 +502,8 @@ msgid "Diagnostics  ·  "
 msgstr "Diagnostyka  ·  "
 
 msgctxt "MainWindow"
-msgid "fff0 / mixed"
-msgstr "fff0 / mieszane"
+msgid "BLE / mixed"
+msgstr "BLE / mieszane"
 
 msgctxt "MainWindow"
 msgid "No profile selected"
@@ -586,8 +586,8 @@ msgid "Licences and source code"
 msgstr "Licencje i kod źródłowy"
 
 msgctxt "MainWindow"
-msgid "fff0  ·  experimental     /     "
-msgstr "fff0  ·  eksperymentalny     /     "
+msgid "BLE  ·  experimental     /     "
+msgstr "BLE  ·  eksperymentalny     /     "
 
 msgctxt "MainWindow"
 msgid "Retry save"
@@ -636,3 +636,91 @@ msgstr "Kopiuj raport diagnostyczny"
 msgctxt "MainWindow"
 msgid "ready"
 msgstr "gotowe"
+
+msgctxt "MainWindow"
+msgid "Sleep timer"
+msgstr "Wyłącznik czasowy"
+
+msgctxt "MainWindow"
+msgid "Sleep timer duration"
+msgstr "Czas wyłącznika"
+
+msgctxt "MainWindow"
+msgid "Set timer"
+msgstr "Ustaw"
+
+msgctxt "MainWindow"
+msgid "Cancel timer"
+msgstr "Anuluj"
+
+msgctxt "MainWindow"
+msgid "Backup and migration"
+msgstr "Kopia zapasowa i migracja"
+
+msgctxt "MainWindow"
+msgid "Backup file path"
+msgstr "Ścieżka pliku kopii"
+
+msgctxt "MainWindow"
+msgid "Path to backup JSON file"
+msgstr "Ścieżka do pliku JSON kopii zapasowej"
+
+msgctxt "MainWindow"
+msgid "Strip BLE bindings & adapter"
+msgstr "Usuń powiązania BLE i adapter"
+
+msgctxt "MainWindow"
+msgid "Export"
+msgstr "Eksportuj"
+
+msgctxt "MainWindow"
+msgid "Import"
+msgstr "Importuj"
+
+msgctxt "MainWindow"
+msgid "Confirm import"
+msgstr "Potwierdź import"
+
+msgctxt "MainWindow"
+msgid "Importing replaces all saved devices, groups, scenes, and settings. Click Confirm import to continue or press Esc to cancel."
+msgstr "Import zastąpi wszystkie zapisane urządzenia, grupy, sceny i ustawienia. Kliknij Potwierdź import, aby kontynuować, lub Esc, aby anulować."
+
+msgctxt "MainWindow"
+msgid "Minimize to tray on close"
+msgstr "Minimalizuj do zasobnika przy zamknięciu"
+
+msgctxt "MainWindow"
+msgid "Hide to tray"
+msgstr "Schowaj do zasobnika"
+
+msgctxt "MainWindow"
+msgid "Start with system (in tray)"
+msgstr "Uruchamiaj z systemem (w zasobniku)"
+
+msgctxt "MainWindow"
+msgid "On lock:"
+msgstr "Blokada ekranu:"
+
+msgctxt "MainWindow"
+msgid "Action on screen lock"
+msgstr "Akcja przy blokadzie ekranu"
+
+msgctxt "MainWindow"
+msgid "On suspend:"
+msgstr "Uśpienie:"
+
+msgctxt "MainWindow"
+msgid "Action on suspend"
+msgstr "Akcja przed uśpieniem"
+
+msgctxt "MainWindow"
+msgid "Do nothing"
+msgstr "Bez akcji"
+
+msgctxt "MainWindow"
+msgid "Power off all"
+msgstr "Wyłącz wszystkie"
+
+msgctxt "MainWindow"
+msgid "Power on all"
+msgstr "Włącz wszystkie"

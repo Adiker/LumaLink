@@ -42,9 +42,233 @@ fn model(strings: impl Iterator<Item = String>) -> ModelRc<SharedString> {
     )
 }
 
+pub struct IpcResolvedTarget {
+    pub id: DeviceId,
+    pub alias: String,
+    pub target: Option<groups::Target>,
+    pub binding: Option<lumalink::model::Binding>,
+    pub profile: Option<lumalink::model::Profile>,
+}
+
 impl Library {
     pub fn preferred_adapter(&self) -> Option<String> {
         self.data.settings.adapter.clone()
+    }
+
+    pub fn minimize_to_tray(&self) -> bool {
+        self.data.settings.minimize_to_tray
+    }
+
+    pub fn scene_names(&self) -> Vec<String> {
+        self.data.scenes.iter().map(|s| s.name.clone()).collect()
+    }
+
+    pub fn prepare_scene_by_name(&self, name: &str) -> Result<Vec<crate::scenes::Play>, String> {
+        let want = name.trim().to_lowercase();
+        let scene = self
+            .data
+            .scenes
+            .iter()
+            .find(|s| s.name.trim().to_lowercase() == want)
+            .ok_or_else(|| format!("Saved scene '{name}' not found."))?;
+        Ok(crate::scenes::prepare(&self.data, &self.rows, scene))
+    }
+
+    pub fn resolve_ipc_targets(
+        &self,
+        selector: &crate::ipc::IpcTarget,
+    ) -> Result<Vec<IpcResolvedTarget>, String> {
+        let ids: Vec<DeviceId> = match selector {
+            crate::ipc::IpcTarget::Device(name) => {
+                let want = name.trim().to_lowercase();
+                let dev = self
+                    .data
+                    .devices
+                    .iter()
+                    .find(|d| d.alias.trim().to_lowercase() == want)
+                    .ok_or_else(|| format!("Saved device '{name}' not found."))?;
+                vec![dev.id()]
+            }
+            crate::ipc::IpcTarget::Group(name) => {
+                let want = name.trim().to_lowercase();
+                let group = self
+                    .data
+                    .groups
+                    .iter()
+                    .find(|g| g.name.trim().to_lowercase() == want)
+                    .ok_or_else(|| format!("Saved group '{name}' not found."))?;
+                group.members().iter().map(|e| e.device).collect()
+            }
+            crate::ipc::IpcTarget::All => {
+                if self.data.devices.is_empty() {
+                    return Err("No saved devices in configuration.".into());
+                }
+                self.data.devices.iter().map(|d| d.id()).collect()
+            }
+        };
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let dev = self
+                .data
+                .devices
+                .iter()
+                .find(|d| d.id() == id)
+                .ok_or_else(|| "Referenced device missing from configuration.".to_string())?;
+            let target = self.rows.iter().find(|r| r.id == id).cloned();
+            let profile = target.as_ref().and_then(|t| t.profile.clone()).or_else(|| {
+                let ble_name = dev.last_ble_name.as_deref()?;
+                match dev.profile_hint.as_ref() {
+                    Some(hint) => lumalink::protocol::profile_for(hint.driver, ble_name),
+                    None => lumalink::protocol::profile(ble_name),
+                }
+            });
+            out.push(IpcResolvedTarget {
+                id,
+                alias: dev.alias.clone(),
+                target,
+                binding: dev.binding.clone(),
+                profile,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn set_minimize_to_tray(&mut self, ui: &MainWindow, enabled: bool) {
+        self.data.settings.minimize_to_tray = enabled;
+        if !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
+    pub fn set_autostart(&mut self, ui: &MainWindow, enabled: bool) {
+        self.data.settings.autostart = enabled;
+        ui.set_autostart(enabled);
+        if !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
+    pub fn set_lock_hook(&mut self, ui: &MainWindow, index: i32) {
+        self.data.settings.desktop_hooks.on_lock = hook_from_index(index);
+        ui.set_lock_hook_index(index);
+        if !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
+    pub fn set_suspend_hook(&mut self, ui: &MainWindow, index: i32) {
+        self.data.settings.desktop_hooks.on_suspend = hook_from_index(index);
+        ui.set_suspend_hook_index(index);
+        if !ui.get_read_only() {
+            self.save(ui);
+        }
+    }
+
+    pub fn automation_snapshot(
+        &self,
+    ) -> (
+        config::DesktopHooks,
+        Vec<config::ScheduleRule>,
+        Option<config::Location>,
+    ) {
+        (
+            self.data.settings.desktop_hooks.clone(),
+            self.data.settings.schedules.clone(),
+            self.data.settings.location,
+        )
+    }
+
+    pub fn prepare_automation_action(
+        &self,
+        action: config::AutomationAction,
+    ) -> Option<Vec<crate::scenes::Play>> {
+        match action {
+            config::AutomationAction::PowerAll { on } => {
+                if self.data.devices.is_empty() {
+                    return None;
+                }
+                let look = lumalink::model::Look {
+                    power: Some(on),
+                    ..Default::default()
+                };
+                let plays: Vec<_> = self
+                    .data
+                    .devices
+                    .iter()
+                    .map(|dev| {
+                        let target = self.rows.iter().find(|r| r.id == dev.id()).cloned();
+                        crate::scenes::Play::new(dev.id(), target, dev.binding.clone(), look)
+                    })
+                    .collect();
+                Some(plays)
+            }
+            config::AutomationAction::Scene { id } => {
+                let scene = self.data.scenes.iter().find(|s| s.id == id)?;
+                Some(crate::scenes::prepare(&self.data, &self.rows, scene))
+            }
+        }
+    }
+
+    pub fn apply_language(&mut self, ui: &MainWindow, index: i32) {
+        let language = crate::i18n::Language::from_index(index);
+        language.apply(ui);
+        crate::panel::document_labels(ui);
+        self.render_adapters(ui);
+        self.device_labels(ui);
+        // Keep the current selection, draft, effect filter and active sessions intact.
+        let translated_rows = groups::roster(&self.data, &self.scan);
+        for (row, translated) in self.rows.iter_mut().zip(translated_rows) {
+            row.label = translated.label;
+        }
+        Library::target_summary(ui, &self.targets());
+        self.render_reports(ui);
+        self.editor.preview(ui, &self.data);
+        self.render_playback(ui);
+        if !ui.get_read_only() && self.data.settings.language != language {
+            self.data.settings.language = language;
+            self.save(ui);
+        }
+    }
+
+    pub fn import_from_path(&mut self, ui: &MainWindow, path: &str) -> bool {
+        if ui.get_read_only() || !ui.get_idle() {
+            return false;
+        }
+        let target = PathBuf::from(path.trim());
+        if target.as_os_str().is_empty() {
+            return false;
+        }
+        let imported = std::fs::read(&target).and_then(|bytes| Config::import_json(&bytes));
+        match imported {
+            Ok(config) => {
+                self.data = config;
+                self.data.settings.language.apply(ui);
+                ui.set_theme_index(self.data.settings.theme as i32);
+                ui.set_live_control(self.data.settings.live_control);
+                ui.set_minimize_to_tray(self.data.settings.minimize_to_tray);
+                ui.set_autostart(self.data.settings.autostart);
+                ui.set_lock_hook_index(hook_to_index(self.data.settings.desktop_hooks.on_lock));
+                ui.set_suspend_hook_index(hook_to_index(
+                    self.data.settings.desktop_hooks.on_suspend,
+                ));
+                crate::panel::document_labels(ui);
+                self.render_recent(ui);
+                self.render_adapters(ui);
+                let data = self.data.clone();
+                self.editor.load(ui, &data, 0);
+                self.refresh(ui);
+                self.rebuild(ui);
+                self.save(ui);
+                ui.set_notice(
+                    tr_format!("Zaimportowano konfigurację.", "Configuration imported.").into(),
+                );
+                true
+            }
+            Err(e) => {
+                ui.set_notice(tr_format!("Błąd importu. {e}", "Import failed. {e}").into());
+                false
+            }
+        }
     }
 
     pub fn remember_recent_color(&mut self, ui: &MainWindow, rgb: Rgb) {
@@ -534,6 +758,16 @@ pub fn start(
     data.settings.language.apply(ui);
     ui.set_theme_index(data.settings.theme as i32);
     ui.set_live_control(data.settings.live_control);
+    ui.set_minimize_to_tray(data.settings.minimize_to_tray);
+    ui.set_autostart(data.settings.autostart);
+    ui.set_lock_hook_index(hook_to_index(data.settings.desktop_hooks.on_lock));
+    ui.set_suspend_hook_index(hook_to_index(data.settings.desktop_hooks.on_suspend));
+    ui.set_backup_path(
+        config::default_backup_path()
+            .to_string_lossy()
+            .into_owned()
+            .into(),
+    );
     let mut library = Library {
         editor: Default::default(),
         rows: vec![],
@@ -629,25 +863,7 @@ pub fn start(
     let weak = ui.as_weak();
     ui.on_change_language(move |index| {
         let ui = weak.unwrap();
-        let mut lib = shared.lock().unwrap();
-        let language = crate::i18n::Language::from_index(index);
-        language.apply(&ui);
-        crate::panel::document_labels(&ui);
-        lib.render_adapters(&ui);
-        lib.device_labels(&ui);
-        // Keep the current selection, draft, effect filter and active sessions intact.
-        let translated_rows = groups::roster(&lib.data, &lib.scan);
-        for (row, translated) in lib.rows.iter_mut().zip(translated_rows) {
-            row.label = translated.label;
-        }
-        Library::target_summary(&ui, &lib.targets());
-        lib.render_reports(&ui);
-        lib.editor.preview(&ui, &lib.data);
-        lib.render_playback(&ui);
-        if !ui.get_read_only() && lib.data.settings.language != language {
-            lib.data.settings.language = language;
-            lib.save(&ui);
-        }
+        shared.lock().unwrap().apply_language(&ui, index);
     });
     let shared = library.clone();
     let weak = ui.as_weak();
@@ -723,8 +939,52 @@ pub fn start(
     });
     let shared = library.clone();
     let weak = ui.as_weak();
+    ui.on_export_config(move |path, strip_bindings| {
+        let ui = weak.unwrap();
+        let target = PathBuf::from(path.trim());
+        if target.as_os_str().is_empty() {
+            return;
+        }
+        let lib = shared.lock().unwrap();
+        let result = lib.data.export_json(strip_bindings).and_then(|json| {
+            if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&target, json)
+        });
+        match result {
+            Ok(()) => ui.set_notice(
+                tr_format!("Wyeksportowano konfigurację.", "Configuration exported.").into(),
+            ),
+            Err(e) => ui.set_notice(tr_format!("Błąd eksportu. {e}", "Export failed. {e}").into()),
+        }
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
+    ui.on_import_config(move |path| {
+        let ui = weak.unwrap();
+        shared.lock().unwrap().import_from_path(&ui, &path);
+    });
+    let shared = library.clone();
+    let weak = ui.as_weak();
     ui.on_retry_save(move || shared.lock().unwrap().save(&weak.unwrap()));
     Ok((library, Writer { tx, worker }))
+}
+
+fn hook_to_index(action: Option<config::AutomationAction>) -> i32 {
+    match action {
+        Some(config::AutomationAction::PowerAll { on: false }) => 1,
+        Some(config::AutomationAction::PowerAll { on: true }) => 2,
+        _ => 0,
+    }
+}
+
+fn hook_from_index(index: i32) -> Option<config::AutomationAction> {
+    match index {
+        1 => Some(config::AutomationAction::PowerAll { on: false }),
+        2 => Some(config::AutomationAction::PowerAll { on: true }),
+        _ => None,
+    }
 }
 
 #[test]

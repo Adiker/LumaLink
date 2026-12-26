@@ -25,6 +25,16 @@ use tokio::{
     time::{Duration, Instant, timeout},
 };
 
+pub enum IpcCommand {
+    Status,
+    Sleep(Option<u64>),
+    Apply(Vec<crate::scenes::Play>),
+    Toggle {
+        targets: Vec<(DeviceId, Option<Target>, Option<lumalink::model::Binding>)>,
+        default_on: bool,
+    },
+}
+
 pub enum Request {
     Scan,
     Apply(Vec<crate::scenes::Play>),
@@ -36,6 +46,11 @@ pub enum Request {
     ForceConnect(usize, DeviceId),
     SetAdapter(Option<String>),
     RefreshAdapters,
+    SetSleepTimer(Option<u64>),
+    Ipc(
+        IpcCommand,
+        tokio::sync::oneshot::Sender<crate::ipc::IpcResponse>,
+    ),
     Stop,
     Send(Command),
 }
@@ -66,6 +81,7 @@ pub struct View {
     pub busy_reset: bool,
     pub adapters: Option<Vec<AdapterInfo>>,
     pub gatt_target: Option<protocol::GattTarget>,
+    pub sleep_active: bool,
 }
 
 pub trait Backend {
@@ -250,8 +266,8 @@ pub(super) fn explain(e: Error) -> String {
             "Device unavailable. Scan again.",
         ),
         Error::ProfileMismatch => crate::i18n::text(
-            "Brak zapisywalnego FFF3 w usłudze FFF0. Wybierz zgodny kontroler.",
-            "No writable FFF3 in service FFF0. Select a compatible controller.",
+            "Brak zgodnej zapisywalnej charakterystyki GATT. Wybierz obsługiwany kontroler.",
+            "No compatible writable GATT characteristic found. Select a supported controller.",
         ),
         Error::Disconnected => crate::i18n::text(
             "Utracono połączenie. Możesz połączyć ponownie.",
@@ -356,6 +372,7 @@ pub async fn run(
                     busy_reset: false,
                     adapters: None,
                     gatt_target: None,
+                    sleep_active: false,
                 });
                 let mut interrupt_req: Option<Request> = None;
                 let result = backend
@@ -375,14 +392,15 @@ pub async fn run(
                                     reports: vec![],
                                     state: State::Scanning,
                                     message: tr_format!(
-                                        "Szukam… znaleziono urządzeń fff0: {}.",
-                                        "Scanning… FFF0 devices found: {}.",
+                                        "Szukam… znaleziono zgodnych urządzeń: {}.",
+                                        "Scanning… compatible devices found: {}.",
                                         candidates.len()
                                     ),
                                     devices: candidates.clone(),
                                     busy_reset: false,
                                     adapters: None,
                                     gatt_target: None,
+                                    sleep_active: false,
                                 });
                             }
                         },
@@ -401,20 +419,93 @@ pub async fn run(
                         candidates = Arc::new(sort_recognized(found));
                         if candidates.is_empty() {
                             crate::i18n::text(
-                                "Nie znaleziono urządzeń fff0. Sprawdź zasilanie i zasięg.",
-                                "No FFF0 devices found. Check power and range.",
+                                "Nie znaleziono zgodnych urządzeń. Sprawdź zasilanie i zasięg.",
+                                "No compatible devices found. Check power and range.",
                             )
                             .into()
                         } else {
                             tr_format!(
-                                "Znaleziono urządzeń fff0: {}. Wybierz urządzenie.",
-                                "FFF0 devices found: {}. Select a device.",
+                                "Znaleziono zgodnych urządzeń: {}. Wybierz urządzenie.",
+                                "Compatible devices found: {}. Select a device.",
                                 candidates.len()
                             )
                         }
                     }
                 }
             }
+            Request::Ipc(cmd, reply) => match cmd {
+                IpcCommand::Status => {
+                    let _ = reply.send(crate::ipc::IpcResponse::ok(
+                        "idle",
+                        Some(serde_json::json!({
+                            "state": "idle",
+                            "ready_devices": 0,
+                            "total_devices": 0,
+                            "sleep_active": false,
+                            "gatt_target": serde_json::Value::Null,
+                        })),
+                    ));
+                    continue;
+                }
+                IpcCommand::Sleep(_) => {
+                    let _ = reply.send(crate::ipc::IpcResponse::err(
+                        "No active session for sleep timer.",
+                    ));
+                    continue;
+                }
+                IpcCommand::Apply(plays) => {
+                    let count = plays.len();
+                    let _ = reply.send(crate::ipc::IpcResponse::ok(
+                        format!("Dispatched {count} target(s)."),
+                        Some(serde_json::json!({ "targets": count })),
+                    ));
+                    let (msg, busy) = parallel::run(
+                        &backend,
+                        Request::Apply(plays),
+                        &mut rx,
+                        &mut show,
+                        candidates.clone(),
+                        &mut stopped,
+                    )
+                    .await;
+                    busy_reset = busy;
+                    msg
+                }
+                IpcCommand::Toggle {
+                    targets,
+                    default_on,
+                } => {
+                    let look = lumalink::model::Look {
+                        power: Some(default_on),
+                        ..Default::default()
+                    };
+                    let plays: Vec<_> = targets
+                        .into_iter()
+                        .map(|(id, target, binding)| {
+                            crate::scenes::Play::new(id, target, binding, look)
+                        })
+                        .collect();
+                    let count = plays.len();
+                    let _ = reply.send(crate::ipc::IpcResponse::ok(
+                        format!(
+                            "Toggled power {} ({count} target(s)).",
+                            if default_on { "on" } else { "off" }
+                        ),
+                        Some(serde_json::json!({ "power": default_on, "targets": count })),
+                    ));
+                    let (msg, busy) = parallel::run(
+                        &backend,
+                        Request::Apply(plays),
+                        &mut rx,
+                        &mut show,
+                        candidates.clone(),
+                        &mut stopped,
+                    )
+                    .await;
+                    busy_reset = busy;
+                    msg
+                }
+            },
             Request::ConnectMany(_)
             | Request::Connect(..)
             | Request::ConnectSaved(_)
@@ -442,6 +533,7 @@ pub async fn run(
             busy_reset,
             adapters,
             gatt_target: None,
+            sleep_active: false,
         });
     }
 }

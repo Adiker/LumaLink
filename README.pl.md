@@ -29,22 +29,25 @@ Przełącznik języka i motyw OLED są dostępne od wersji 0.2.0.
 - **Kolor i jasność** — wybierz kolor z palety lub wpisz kod, np. `#FF7020`. Jasność ustawisz osobno. Zgodne kontrolery pozwalają też ustawić biel i temperaturę barwową.
 - **Efekty** — wyszukaj efekt po nazwie lub numerze, ustaw szybkość albo włącz reakcję światła na dźwięk z mikrofonu kontrolera.
 - **Grupy** — zaznacz kilka taśm i wyślij do nich to samo polecenie. Panel pokaże funkcje wspólne dla całego wyboru.
-- **Sceny lokalne** — jednym kliknięciem przyciemnij lampę na biurku, wyłącz oświetlenie półki i uruchom efekt za monitorem. LumaLink zapisuje urządzenia, grupy i sceny na komputerze.
+- **Sceny lokalne** — jednym kliknięciem przyciemnij lampę na biurku, wyłącz oświetlenie półki i uruchom efekt za monitorem. LumaLink zapisuje urządzenia, grupy i sceny na komputerze oraz obsługuje eksport i import kopii JSON.
+- **Automatyzacja i zasobnik** — ustaw wyłącznik czasowy, minimalizuj okno do zasobnika systemowego (lub uruchom w tle przez `--tray`) oraz steruj światłami ze skryptów i skrótów przez lekki CLI (`lumalink ctl`).
 
 ## Zgodne kontrolery
 
-Obsługa profilu **FFF0** jest eksperymentalna. LumaLink sprawdza nazwę
-Bluetooth, a po połączeniu szuka w usłudze **FFF0** charakterystyki **FFF3**
-z możliwością zapisu.
+Obsługa protokołów BLE jest eksperymentalna. LumaLink sprawdza nazwę
+Bluetooth, a po połączeniu weryfikuje zgodną zapisywalną charakterystykę GATT.
 
-| Rodzina | Początek nazwy Bluetooth | Efekty | Sceny sprzętowe |
-|---|---|---:|---:|
-| MELK | `MELK-` | 213 | 28 |
-| Lotus | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
+| Rodzina | Protokół (GATT) | Początek nazwy Bluetooth | Efekty | Sceny sprzętowe |
+|---|---|---|---:|---:|
+| MELK | FFF0 / FFF3 | `MELK-` | 213 | 28 |
+| Lotus | FFF0 / FFF3 | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
+| Triones / HappyLighting | FFD5 / FFD9 | `Triones-`, `Triones+`, `QHM-`, `LEDBlue-` | 20 | — |
+| Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` | 20 | — |
 
 Tabela opisuje katalogi dostępne w aplikacji. [Testy sprzętowe](docs/f6.md)
 objęły jeden **MELK-OA21 A1 na Linuksie**. Do sprawdzenia na sprzęcie
-pozostają kontrolery Lotus, połączenia BLE na Windows i grupy kilku urządzeń.
+pozostają kontrolery Lotus, Triones, Magic Home, połączenia BLE na Windows
+i grupy kilku urządzeń.
 
 ## Instalacja
 
@@ -87,7 +90,8 @@ cargo test --locked
 Domyślnie aplikacja renderuje interfejs programowo. Wariant FemtoVG z OpenGL
 uruchomisz przez `cargo run --release --locked --no-default-features --features femtovg`.
 Do polecenia uruchomienia dodaj `-- --version`, aby wyświetlić wersję,
-lub `-- --probe`, aby sprawdzić interfejs bez Bluetooth.
+`-- --tray`, aby uruchomić w zasobniku, `-- --probe`, aby sprawdzić interfejs bez Bluetooth,
+lub użyj `lumalink ctl --help` do bezokienkowego sterowania z wiersza poleceń.
 
 ## Więcej informacji
 
