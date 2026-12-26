@@ -153,6 +153,7 @@ export component MainWindow inherits Window {
     in property <string> family;
     in property <string> gatt-target;
     in property <string> gatt-mode;
+    in property <bool> can-brightness: true;
     callback copy-diagnostics();
     in property <bool> can-white;
     in property <bool> can-ct;
@@ -718,7 +719,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             Rectangle { height: 1px; background: Palette.foreground; opacity: 0.18; }
-                            HorizontalLayout {
+                            if root.can-brightness: HorizontalLayout {
                                 spacing: 10px;
                                 Channel { label: "☀"; description: @tr("Brightness"); tint: #edb230; level: root.light; edit(v) => {root.light = v; root.live-brightness(v);} limit: 100; active: root.live; }
                                 Button { text: @tr("Send brightness"); enabled: root.live; clicked => {root.brightness(round(root.light));} }

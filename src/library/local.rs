@@ -206,8 +206,12 @@ fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<L
                     "No effect catalogue.",
                 ))
             })?;
+            let driver = target
+                .profile
+                .as_ref()
+                .map_or(Driver::Fff0, |p| p.key.driver);
             let key = EffectKey {
-                driver: Driver::Fff0,
+                driver,
                 catalog,
                 kind: match i {
                     4 => EffectKind::Effect,

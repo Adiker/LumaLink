@@ -7,6 +7,7 @@
 
 pub mod catalog;
 pub mod fff0;
+pub mod triones;
 
 pub use crate::model::gatt::{Attribute, Characteristic, Service, WriteMode};
 pub use fff0::{GattError, NameError, NameSource};
@@ -111,6 +112,7 @@ impl Match<'_> {
                     notify: None,
                 })
             }
+            Driver::Triones | Driver::MagicHome => triones::verify_gatt(self.driver, services),
         }
     }
 
@@ -123,19 +125,23 @@ impl Match<'_> {
 /// Static-dispatch command encoder across all supported BLE protocols.
 pub enum DriverEncoder {
     Fff0(fff0::Encoder),
+    Triones(triones::Encoder),
+    MagicHome(triones::Encoder),
 }
 
 impl DriverEncoder {
     pub const fn driver(&self) -> Driver {
         match self {
             Self::Fff0(_) => Driver::Fff0,
+            Self::Triones(_) => Driver::Triones,
+            Self::MagicHome(_) => Driver::MagicHome,
         }
     }
 
     /// Optional non-lighting initialization frames sent before entering Ready.
     pub const fn init_frames(&self) -> &'static [EncodedFrame] {
         match self {
-            Self::Fff0(_) => &[],
+            Self::Fff0(_) | Self::Triones(_) | Self::MagicHome(_) => &[],
         }
     }
 
@@ -148,6 +154,7 @@ impl DriverEncoder {
             Self::Fff0(enc) => enc
                 .encode(output, command)
                 .map(|frames| frames.into_iter().map(EncodedFrame::from_array).collect()),
+            Self::Triones(enc) | Self::MagicHome(enc) => enc.encode(output, command),
         }
     }
 }
@@ -156,6 +163,8 @@ impl DriverEncoder {
 pub const fn driver_name(driver: Driver) -> &'static str {
     match driver {
         Driver::Fff0 => "fff0",
+        Driver::Triones => "triones",
+        Driver::MagicHome => "magichome",
     }
 }
 
@@ -167,21 +176,40 @@ pub fn identify(candidate: &Candidate) -> Result<Match<'_>, NameError> {
     let mut saw_conflict = false;
     let mut saw_unrecognized = false;
 
-    match fff0::identify(candidate) {
-        Ok(m) => {
-            if matched.is_some() {
-                return Err(NameError::Conflict);
+    let results = [
+        fff0::identify(candidate).map(|m| Match {
+            driver: Driver::Fff0,
+            name: m.name,
+            source: m.source,
+            profile: m.profile,
+        }),
+        triones::identify(Driver::Triones, candidate).map(|m| Match {
+            driver: m.driver,
+            name: m.name,
+            source: m.source,
+            profile: m.profile,
+        }),
+        triones::identify(Driver::MagicHome, candidate).map(|m| Match {
+            driver: m.driver,
+            name: m.name,
+            source: m.source,
+            profile: m.profile,
+        }),
+    ];
+
+    for res in results {
+        match res {
+            Ok(m) => {
+                if matched.is_some() {
+                    saw_conflict = true;
+                } else {
+                    matched = Some(m);
+                }
             }
-            matched = Some(Match {
-                driver: Driver::Fff0,
-                name: m.name,
-                source: m.source,
-                profile: m.profile,
-            });
+            Err(NameError::Conflict) => saw_conflict = true,
+            Err(NameError::Unrecognized) => saw_unrecognized = true,
+            Err(NameError::Missing) => {}
         }
-        Err(NameError::Conflict) => saw_conflict = true,
-        Err(NameError::Unrecognized) => saw_unrecognized = true,
-        Err(NameError::Missing) => {}
     }
 
     if saw_conflict {
@@ -201,6 +229,7 @@ pub fn identify(candidate: &Candidate) -> Result<Match<'_>, NameError> {
 pub fn profile_for(driver: Driver, name: &str) -> Option<Profile> {
     match driver {
         Driver::Fff0 => fff0::profile(name),
+        Driver::Triones | Driver::MagicHome => triones::profile(driver, name),
     }
 }
 
@@ -208,11 +237,13 @@ pub fn profile_for(driver: Driver, name: &str) -> Option<Profile> {
 /// Returns `None` if zero or multiple drivers claim the name.
 pub fn profile(name: &str) -> Option<Profile> {
     let mut found = None;
-    if let Some(p) = fff0::profile(name) {
-        if found.is_some() {
-            return None;
+    for driver in [Driver::Fff0, Driver::Triones, Driver::MagicHome] {
+        if let Some(p) = profile_for(driver, name) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(p);
         }
-        found = Some(p);
     }
     found
 }
@@ -221,6 +252,10 @@ pub fn profile(name: &str) -> Option<Profile> {
 pub fn encoder(driver: Driver, name: &str) -> Option<DriverEncoder> {
     match driver {
         Driver::Fff0 => fff0::Encoder::new(name).map(DriverEncoder::Fff0),
+        Driver::Triones => triones::Encoder::new(Driver::Triones, name).map(DriverEncoder::Triones),
+        Driver::MagicHome => {
+            triones::Encoder::new(Driver::MagicHome, name).map(DriverEncoder::MagicHome)
+        }
     }
 }
 
