@@ -7,6 +7,7 @@
 
 pub mod catalog;
 pub mod fff0;
+pub mod lednetwf;
 pub mod triones;
 
 pub use crate::model::gatt::{Attribute, Characteristic, Service, WriteMode};
@@ -15,7 +16,7 @@ pub use fff0::{GattError, NameError, NameSource};
 use crate::model::{Candidate, Command, Driver, ModelError, Output, Profile};
 
 /// Maximum BLE ATT write payload supported inline without heap allocation.
-pub const MAX_FRAME_LEN: usize = 20;
+pub const MAX_FRAME_LEN: usize = 24;
 
 /// Stack-allocated protocol frame (Copy, zero heap allocation on hot slider paths).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +114,7 @@ impl Match<'_> {
                 })
             }
             Driver::Triones | Driver::MagicHome => triones::verify_gatt(self.driver, services),
+            Driver::LednetWf => lednetwf::verify_gatt(services),
         }
     }
 
@@ -127,6 +129,7 @@ pub enum DriverEncoder {
     Fff0(fff0::Encoder),
     Triones(triones::Encoder),
     MagicHome(triones::Encoder),
+    LednetWf(lednetwf::Encoder),
 }
 
 impl DriverEncoder {
@@ -135,13 +138,14 @@ impl DriverEncoder {
             Self::Fff0(_) => Driver::Fff0,
             Self::Triones(_) => Driver::Triones,
             Self::MagicHome(_) => Driver::MagicHome,
+            Self::LednetWf(_) => Driver::LednetWf,
         }
     }
 
     /// Optional non-lighting initialization frames sent before entering Ready.
     pub const fn init_frames(&self) -> &'static [EncodedFrame] {
         match self {
-            Self::Fff0(_) | Self::Triones(_) | Self::MagicHome(_) => &[],
+            Self::Fff0(_) | Self::Triones(_) | Self::MagicHome(_) | Self::LednetWf(_) => &[],
         }
     }
 
@@ -155,6 +159,7 @@ impl DriverEncoder {
                 .encode(output, command)
                 .map(|frames| frames.into_iter().map(EncodedFrame::from_array).collect()),
             Self::Triones(enc) | Self::MagicHome(enc) => enc.encode(output, command),
+            Self::LednetWf(enc) => enc.encode(output, command),
         }
     }
 }
@@ -165,6 +170,7 @@ pub const fn driver_name(driver: Driver) -> &'static str {
         Driver::Fff0 => "fff0",
         Driver::Triones => "triones",
         Driver::MagicHome => "magichome",
+        Driver::LednetWf => "lednetwf",
     }
 }
 
@@ -191,6 +197,12 @@ pub fn identify(candidate: &Candidate) -> Result<Match<'_>, NameError> {
         }),
         triones::identify(Driver::MagicHome, candidate).map(|m| Match {
             driver: m.driver,
+            name: m.name,
+            source: m.source,
+            profile: m.profile,
+        }),
+        lednetwf::identify(candidate).map(|m| Match {
+            driver: Driver::LednetWf,
             name: m.name,
             source: m.source,
             profile: m.profile,
@@ -230,6 +242,7 @@ pub fn profile_for(driver: Driver, name: &str) -> Option<Profile> {
     match driver {
         Driver::Fff0 => fff0::profile(name),
         Driver::Triones | Driver::MagicHome => triones::profile(driver, name),
+        Driver::LednetWf => lednetwf::profile(name),
     }
 }
 
@@ -237,7 +250,12 @@ pub fn profile_for(driver: Driver, name: &str) -> Option<Profile> {
 /// Returns `None` if zero or multiple drivers claim the name.
 pub fn profile(name: &str) -> Option<Profile> {
     let mut found = None;
-    for driver in [Driver::Fff0, Driver::Triones, Driver::MagicHome] {
+    for driver in [
+        Driver::Fff0,
+        Driver::Triones,
+        Driver::MagicHome,
+        Driver::LednetWf,
+    ] {
         if let Some(p) = profile_for(driver, name) {
             if found.is_some() {
                 return None;
@@ -256,6 +274,7 @@ pub fn encoder(driver: Driver, name: &str) -> Option<DriverEncoder> {
         Driver::MagicHome => {
             triones::Encoder::new(Driver::MagicHome, name).map(DriverEncoder::MagicHome)
         }
+        Driver::LednetWf => lednetwf::Encoder::new(name).map(DriverEncoder::LednetWf),
     }
 }
 

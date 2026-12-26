@@ -144,6 +144,7 @@ fn family(ui: &MainWindow) -> Option<Catalog> {
         "Lotus" => Some(Catalog::Lotus),
         "Triones" => Some(Catalog::Triones),
         "MagicHome" => Some(Catalog::MagicHome),
+        "LEDnetWF" => Some(Catalog::LednetWf),
         _ => None,
     }
 }
@@ -163,6 +164,7 @@ pub fn capabilities(ui: &MainWindow, caps: lumalink::model::Capabilities) {
             Some(Catalog::Lotus) => "Lotus",
             Some(Catalog::Triones) => "Triones",
             Some(Catalog::MagicHome) => "MagicHome",
+            Some(Catalog::LednetWf) => "LEDnetWF",
             None => "",
         }
         .into(),
@@ -427,6 +429,7 @@ pub fn diagnostic_report(ui: &MainWindow, events: &[String]) -> String {
             "MELK" | "Lotus" => format!("fff0 / {family}"),
             "Triones" => "triones / Triones".to_string(),
             "MagicHome" => "magichome / MagicHome".to_string(),
+            "LEDnetWF" => "lednetwf / LEDnetWF".to_string(),
             other => other.to_string(),
         }
     };

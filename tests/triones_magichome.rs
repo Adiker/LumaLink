@@ -44,7 +44,6 @@ fn identifies_triones_and_magichome_and_rejects_cross_driver_conflicts() {
         ("QHM-0011", Driver::Triones, Catalog::Triones),
         ("LEDBlue-99", Driver::Triones, Catalog::Triones),
         ("LEDnet001122", Driver::MagicHome, Catalog::MagicHome),
-        ("LEDnetWF010203", Driver::MagicHome, Catalog::MagicHome),
     ] {
         let c = candidate(Some(name), None);
         let m = protocol::identify(&c).expect(name);
@@ -64,6 +63,10 @@ fn identifies_triones_and_magichome_and_rejects_cross_driver_conflicts() {
     );
     assert_eq!(
         protocol::identify(&candidate(Some("Triones-01"), Some("LEDnet01"))),
+        Err(NameError::Conflict)
+    );
+    assert_eq!(
+        protocol::identify(&candidate(Some("LEDnet01"), Some("LEDnetWF010033C5C1F6"))),
         Err(NameError::Conflict)
     );
     // Unrelated BLEDIM stays unrecognized.
