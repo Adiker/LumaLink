@@ -4,11 +4,8 @@
 //! only queue and state changes, never an await or a transport operation.
 
 use super::queue::{Job, Queue};
-use crate::model::{
-    gatt::{Attribute, WriteMode},
-    *,
-};
-use crate::protocol::fff0::{self, Encoder, Frame, GattError};
+use crate::model::{gatt::WriteMode, *};
+use crate::protocol::{self, DriverEncoder, EncodedFrame, GattError, GattTarget};
 use crate::transport::api::{Link, Result};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::{
@@ -17,10 +14,6 @@ use tokio::{
     time::{Duration, Instant, sleep_until, timeout},
 };
 
-const TARGET: Attribute = Attribute {
-    service: fff0::SERVICE,
-    characteristic: fff0::WRITE_CHAR,
-};
 const GAP: Duration = Duration::from_millis(5);
 pub const MAX_PENDING: usize = 32;
 pub const MAX_BATCH: usize = 8;
@@ -35,6 +28,7 @@ pub struct Status {
     pub error: Option<OperationError>,
     pub gatt_error: Option<GattError>,
     pub write_mode: Option<WriteMode>,
+    pub gatt_target: Option<GattTarget>,
 }
 
 /// Latest state only. Never expose a watch borrow across application callbacks.
@@ -82,6 +76,7 @@ impl Core {
             self.status.error = None;
             self.status.gatt_error = None;
             self.status.write_mode = None;
+            self.status.gatt_target = None;
             self.publish();
         }
         Ok(())
@@ -113,6 +108,7 @@ impl Core {
         self.status.state = SessionState::Offline;
         self.status.draining = true;
         self.status.write_mode = None;
+        self.status.gatt_target = None;
         self.status.error = (error != OperationError::Interrupted).then_some(error);
         self.explicit = false;
         self.publish();
@@ -185,8 +181,9 @@ impl Session {
         if link.binding() != &candidate.binding {
             return Err(OperationError::NeedsRebinding);
         }
-        let matched = fff0::identify(&candidate).map_err(|_| OperationError::ProfileMismatch)?;
-        let encoder = Encoder::new(matched.name).ok_or(OperationError::ProfileMismatch)?;
+        let matched =
+            protocol::identify(&candidate).map_err(|_| OperationError::ProfileMismatch)?;
+        let encoder = matched.encoder().ok_or(OperationError::ProfileMismatch)?;
         let status = Status {
             generation: Generation(0),
             state: SessionState::Offline,
@@ -194,6 +191,7 @@ impl Session {
             error: None,
             gatt_error: None,
             write_mode: None,
+            gatt_target: None,
         };
         let shared = Arc::new(Shared {
             core: Mutex::new(Core {
@@ -357,7 +355,7 @@ impl Drop for Session {
 struct Worker<L> {
     shared: Arc<Shared>,
     candidate: Candidate,
-    encoder: Encoder,
+    encoder: DriverEncoder,
     link: L,
     next_write: Instant,
 }
@@ -468,20 +466,43 @@ impl<L: Link> Worker<L> {
             )
             .await?;
         let matched =
-            fff0::identify(&self.candidate).map_err(|_| OperationError::ProfileMismatch)?;
-        let mode = matched.verify_gatt(&services).map_err(|e| {
+            protocol::identify(&self.candidate).map_err(|_| OperationError::ProfileMismatch)?;
+        let target = matched.verify_gatt(&services).map_err(|e| {
             self.shared.lock().status.gatt_error = Some(e);
             OperationError::ProfileMismatch
         })?;
-        self.shared.lock().status.write_mode = Some(mode);
+        {
+            let mut c = self.shared.lock();
+            c.status.write_mode = Some(target.mode);
+            c.status.gatt_target = Some(target);
+        }
         self.transition(g, SessionState::Initializing)?;
-        // fff0 has no initialization writes or notification subscription.
+        for frame in self.encoder.init_frames() {
+            self.shared
+                .guarded(
+                    g,
+                    Phase::Initialize,
+                    Instant::now() + Duration::from_secs(5),
+                    self.link.write(target.write, frame.as_slice(), target.mode),
+                )
+                .await?;
+        }
+        if let Some(notify) = target.notify {
+            self.shared
+                .guarded(
+                    g,
+                    Phase::Subscribe,
+                    Instant::now() + Duration::from_secs(5),
+                    self.link.subscribe(notify),
+                )
+                .await?;
+        }
         tokio::task::yield_now().await;
         self.transition(g, SessionState::Ready)?;
         loop {
             let commands = self.take(g).await?;
             match self.plan(commands) {
-                Ok(plan) => self.write_plan(g, mode, plan).await?,
+                Ok(plan) => self.write_plan(g, target, plan).await?,
                 Err(e) => self.shared.lock().interrupt(e),
             }
         }
@@ -514,7 +535,7 @@ impl<L: Link> Worker<L> {
         }
     }
 
-    fn plan(&self, commands: Vec<Command>) -> Result<Vec<(Command, Frame)>> {
+    fn plan(&self, commands: Vec<Command>) -> Result<Vec<(Command, EncodedFrame)>> {
         let mut frames = Vec::new();
         for cmd in commands {
             let encoded = self
@@ -525,11 +546,14 @@ impl<L: Link> Worker<L> {
                 key,
                 speed: Some(speed),
             }) = cmd
+                && encoded.len() == 2
             {
                 frames.push((Command::Speed(speed), encoded[0]));
                 frames.push((Command::Mode(Mode::Effect { key, speed: None }), encoded[1]));
             } else {
-                frames.push((cmd, encoded[0]));
+                for frame in encoded {
+                    frames.push((cmd, frame));
+                }
             }
         }
         Ok(frames)
@@ -538,8 +562,8 @@ impl<L: Link> Worker<L> {
     async fn write_plan(
         &mut self,
         g: Generation,
-        mode: WriteMode,
-        plan: Vec<(Command, Frame)>,
+        target: GattTarget,
+        plan: Vec<(Command, EncodedFrame)>,
     ) -> Result<()> {
         for (command, frame) in plan {
             let deadline = loop {
@@ -572,7 +596,7 @@ impl<L: Link> Worker<L> {
                     g,
                     Phase::Write,
                     deadline,
-                    self.link.write(TARGET, &frame, mode),
+                    self.link.write(target.write, frame.as_slice(), target.mode),
                 )
                 .await?;
             let mut c = self.shared.lock();

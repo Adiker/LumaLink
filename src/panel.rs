@@ -434,11 +434,17 @@ pub fn diagnostic_report(ui: &MainWindow, events: &[String]) -> String {
         caps.push("Built-in scenes");
     }
     let gatt_mode = ui.get_gatt_mode();
+    let gatt_target = ui.get_gatt_target();
+    let gatt_ep = if gatt_target.is_empty() {
+        "FFF0 / FFF3"
+    } else {
+        gatt_target.as_str()
+    };
     let gatt = if ui.get_ready() {
         if gatt_mode.is_empty() {
-            "FFF0 / FFF3 · ready".to_string()
+            format!("{gatt_ep} · ready")
         } else {
-            format!("FFF0 / FFF3 · ready ({gatt_mode})")
+            format!("{gatt_ep} · ready ({gatt_mode})")
         }
     } else if ui.get_idle() || ui.get_scanning() {
         "no session".to_string()

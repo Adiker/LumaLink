@@ -2,7 +2,7 @@
 
 use lumalink::{
     model::{Candidate, DeviceId, DeviceRecord, Group, Output, Rgb, Scene},
-    protocol::fff0,
+    protocol,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -117,7 +117,7 @@ impl Config {
                 || d.profile_hint.as_ref().is_some_and(|key| {
                     d.last_ble_name
                         .as_deref()
-                        .and_then(fff0::profile)
+                        .and_then(|name| protocol::profile_for(key.driver, name))
                         .is_none_or(|p| p.key != *key)
                 })
             {
@@ -203,7 +203,7 @@ impl Config {
         alias: &str,
         replace: Option<DeviceId>,
     ) -> io::Result<()> {
-        let found = fff0::identify(c).map_err(|_| {
+        let found = protocol::identify(c).map_err(|_| {
             io::Error::other(crate::i18n::text("Nieznany profil.", "Unknown profile."))
         })?;
         let mut next = self.clone();

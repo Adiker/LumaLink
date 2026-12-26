@@ -237,8 +237,10 @@ fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<L
         .devices
         .iter()
         .find(|d| d.id() == target.id)
-        .and_then(|d| d.last_ble_name.as_deref())
-        .and_then(fff0::Encoder::new);
+        .and_then(|d| {
+            let name = d.last_ble_name.as_deref()?;
+            protocol::encoder_for_name(d.profile_hint.as_ref().map(|k| k.driver), name)
+        });
     if cmds.is_empty()
         || cmds.into_iter().any(|cmd| {
             !groups::permits(&[target], cmd)
@@ -336,8 +338,13 @@ impl Editor {
         let catalog = edit_i
             .and_then(|i| self.draft.get(i))
             .and_then(|(e, _)| data.devices.iter().find(|d| d.id() == e.device))
-            .and_then(|d| d.last_ble_name.as_deref())
-            .and_then(fff0::profile)
+            .and_then(|d| {
+                let name = d.last_ble_name.as_deref()?;
+                match d.profile_hint.as_ref() {
+                    Some(hint) => protocol::profile_for(hint.driver, name),
+                    None => protocol::profile(name),
+                }
+            })
             .and_then(|p| p.outputs.get(&Output::Main).and_then(|c| c.effects));
         let scenes = match mode {
             4 => false,

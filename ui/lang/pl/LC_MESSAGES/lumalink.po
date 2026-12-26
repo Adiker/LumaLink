@@ -632,3 +632,7 @@ msgstr "Efekt sceny"
 msgctxt "MainWindow"
 msgid "Copy diagnostic report"
 msgstr "Kopiuj raport diagnostyczny"
+
+msgctxt "MainWindow"
+msgid "ready"
+msgstr "gotowe"

@@ -6,7 +6,7 @@ use lumalink::{
         Candidate, Capabilities, Command, DeviceId, DeviceRecord, EndpointId, Group, GroupId,
         Output, Profile,
     },
-    protocol::fff0,
+    protocol,
 };
 use std::io;
 
@@ -34,7 +34,7 @@ pub fn roster(data: &Config, scan: &[Candidate]) -> Vec<Target> {
             .iter()
             .find(|c| Some(&c.binding) == record.binding.as_ref());
         let candidate = found.filter(|c| {
-            fff0::identify(c).is_ok_and(|m| {
+            protocol::identify(c).is_ok_and(|m| {
                 record
                     .profile_hint
                     .as_ref()
@@ -42,8 +42,14 @@ pub fn roster(data: &Config, scan: &[Candidate]) -> Vec<Target> {
             })
         });
         let profile = candidate
-            .and_then(|c| fff0::identify(c).ok().map(|m| m.profile))
-            .or_else(|| record.last_ble_name.as_deref().and_then(fff0::profile));
+            .and_then(|c| protocol::identify(c).ok().map(|m| m.profile))
+            .or_else(|| {
+                let name = record.last_ble_name.as_deref()?;
+                match record.profile_hint.as_ref() {
+                    Some(hint) => protocol::profile_for(hint.driver, name),
+                    None => protocol::profile(name),
+                }
+            });
         let suffix = record
             .binding
             .as_ref()
@@ -65,7 +71,7 @@ pub fn roster(data: &Config, scan: &[Candidate]) -> Vec<Target> {
         });
     }
     for c in scan.iter().filter(|c| data.known(c).is_none()) {
-        if let Ok(m) = fff0::identify(c) {
+        if let Ok(m) = protocol::identify(c) {
             list.push(Target {
                 id: fresh_id(),
                 candidate: Some(c.clone()),
@@ -122,9 +128,9 @@ pub fn permits(targets: &[&Target], cmd: Command) -> bool {
         })
         && targets.iter().all(|t| {
             t.candidate.as_ref().is_none_or(|c| {
-                fff0::identify(c)
+                protocol::identify(c)
                     .ok()
-                    .and_then(|m| fff0::Encoder::new(m.name))
+                    .and_then(|m| m.encoder())
                     .is_some_and(|enc| enc.encode(Output::Main, cmd).is_ok())
             })
         })
@@ -182,7 +188,7 @@ pub fn save(
                 "Scan for the device again.",
             ))
         })?;
-        let m = fff0::identify(c).map_err(|_| {
+        let m = protocol::identify(c).map_err(|_| {
             io::Error::other(crate::i18n::text("Nieznany profil.", "Unknown profile."))
         })?;
         let mut d = DeviceRecord::new(t.id, m.name.chars().take(64).collect());

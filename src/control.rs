@@ -10,7 +10,7 @@ use lumalink::{
         Candidate, Command, DeviceId, Mode, Observation, OperationError as Error, OperationId,
         OperationResult, Outcome, Phase, SessionState,
     },
-    protocol::fff0,
+    protocol,
     transport::{
         api::{Link, Result},
         ble::{AdapterInfo, BleAdapter, BleLink},
@@ -65,7 +65,7 @@ pub struct View {
     pub devices: Arc<Vec<Candidate>>,
     pub busy_reset: bool,
     pub adapters: Option<Vec<AdapterInfo>>,
-    pub gatt_mode: Option<lumalink::model::gatt::WriteMode>,
+    pub gatt_target: Option<protocol::GattTarget>,
 }
 
 pub trait Backend {
@@ -159,7 +159,10 @@ impl Backend for Bluetooth {
             &mut radio.scanner()?,
             cancel,
             |seen| {
-                let matched_count = seen.iter().filter(|c| fff0::identify(c).is_ok()).count();
+                let matched_count = seen
+                    .iter()
+                    .filter(|c| protocol::identify(c).is_ok())
+                    .count();
                 if matched_count > last_count
                     || (matched_count > 0 && last_emit.elapsed() >= Duration::from_millis(400))
                 {
@@ -193,7 +196,7 @@ impl Backend for Bluetooth {
                         seen.iter().any(|c| {
                             &c.binding == want
                                 && c.source == Observation::Advertisement
-                                && fff0::identify(c).is_ok()
+                                && protocol::identify(c).is_ok()
                         })
                     })
             },
@@ -280,7 +283,7 @@ pub(super) fn explain(e: Error) -> String {
 }
 
 pub fn label(c: &Candidate) -> String {
-    let name = fff0::identify(c).unwrap().name;
+    let name = protocol::identify(c).unwrap().name;
     let source = if c.source == Observation::SystemCache {
         crate::i18n::text(" · pamięć systemu", " · system cache")
     } else {
@@ -293,10 +296,10 @@ pub fn label(c: &Candidate) -> String {
     }
 }
 
-fn sort_fff0(found: Vec<Candidate>) -> Vec<Candidate> {
+fn sort_recognized(found: Vec<Candidate>) -> Vec<Candidate> {
     let mut devices: Vec<_> = found
         .into_iter()
-        .filter(|c| fff0::identify(c).is_ok())
+        .filter(|c| protocol::identify(c).is_ok())
         .collect();
     devices.sort_by_cached_key(|c| (c.source == Observation::SystemCache, label(c)));
     devices
@@ -352,7 +355,7 @@ pub async fn run(
                     devices: candidates.clone(),
                     busy_reset: false,
                     adapters: None,
-                    gatt_mode: None,
+                    gatt_target: None,
                 });
                 let mut interrupt_req: Option<Request> = None;
                 let result = backend
@@ -365,7 +368,7 @@ pub async fn run(
                             }
                         },
                         &mut |partial| {
-                            let devices = sort_fff0(partial);
+                            let devices = sort_recognized(partial);
                             if !devices.is_empty() {
                                 candidates = Arc::new(devices);
                                 show(View {
@@ -379,7 +382,7 @@ pub async fn run(
                                     devices: candidates.clone(),
                                     busy_reset: false,
                                     adapters: None,
-                                    gatt_mode: None,
+                                    gatt_target: None,
                                 });
                             }
                         },
@@ -395,7 +398,7 @@ pub async fn run(
                 match result {
                     Err(e) => explain(e),
                     Ok(found) => {
-                        candidates = Arc::new(sort_fff0(found));
+                        candidates = Arc::new(sort_recognized(found));
                         if candidates.is_empty() {
                             crate::i18n::text(
                                 "Nie znaleziono urządzeń fff0. Sprawdź zasilanie i zasięg.",
@@ -438,7 +441,7 @@ pub async fn run(
             devices: candidates.clone(),
             busy_reset,
             adapters,
-            gatt_mode: None,
+            gatt_target: None,
         });
     }
 }

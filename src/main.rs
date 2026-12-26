@@ -377,8 +377,14 @@ fn updates(
             ui.set_ready(view.state == State::Ready);
             ui.set_closing(view.state == State::Closing);
             ui.set_busy_reset(view.busy_reset);
+            ui.set_gatt_target(
+                view.gatt_target
+                    .map(lumalink::protocol::GattTarget::label)
+                    .unwrap_or_default()
+                    .into(),
+            );
             ui.set_gatt_mode(
-                match view.gatt_mode {
+                match view.gatt_target.map(|t| t.mode) {
                     Some(lumalink::model::gatt::WriteMode::WithoutResponse) => "WithoutResponse",
                     Some(lumalink::model::gatt::WriteMode::WithResponse) => "WithResponse",
                     None => "",
