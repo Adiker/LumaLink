@@ -9,7 +9,7 @@ use crate::{
 pub use local::bind_scenes;
 use lumalink::{
     model::{Candidate, DeviceId, Rgb},
-    protocol::fff0,
+    protocol,
     transport::ble::AdapterInfo,
 };
 use slint::{ComponentHandle, ModelRc, PlatformError, SharedString};
@@ -76,7 +76,10 @@ impl Library {
         let profile = record
             .last_ble_name
             .as_deref()
-            .and_then(fff0::profile)
+            .and_then(|name| match record.profile_hint.as_ref() {
+                Some(hint) => protocol::profile_for(hint.driver, name),
+                None => protocol::profile(name),
+            })
             .filter(|p| {
                 record
                     .profile_hint
@@ -342,7 +345,7 @@ impl Library {
             Some(d)
                 if d.profile_hint
                     .as_ref()
-                    .is_some_and(|k| fff0::identify(c).unwrap().profile.key != *k) =>
+                    .is_some_and(|k| protocol::identify(c).unwrap().profile.key != *k) =>
             {
                 None
             }
@@ -394,7 +397,10 @@ impl Library {
     }
 
     pub fn set_profile(&self, ui: &MainWindow, index: usize) {
-        let found = self.scan.get(index).and_then(|c| fff0::identify(c).ok());
+        let found = self
+            .scan
+            .get(index)
+            .and_then(|c| protocol::identify(c).ok());
         crate::panel::profile(ui, found.as_ref().map(|m| &m.profile));
     }
 
@@ -406,9 +412,14 @@ impl Library {
                 .iter()
                 .position(|c| d.binding.as_ref() == Some(&c.binding))
         });
-        let bound = record.is_some_and(|d| {
-            d.binding.is_some() && d.last_ble_name.as_deref().and_then(fff0::profile).is_some()
+        let saved_profile = record.and_then(|d| {
+            let name = d.last_ble_name.as_deref()?;
+            match d.profile_hint.as_ref() {
+                Some(hint) => protocol::profile_for(hint.driver, name),
+                None => protocol::profile(name),
+            }
         });
+        let bound = record.is_some_and(|d| d.binding.is_some()) && saved_profile.is_some();
         ui.set_saved_bound(bound);
         ui.set_deleting_device(false);
         ui.set_delete_warning(SharedString::default());
@@ -418,10 +429,7 @@ impl Library {
         if ui.get_chosen() {
             self.set_profile(ui, matched.unwrap_or(0));
         } else if bound {
-            let p = record
-                .and_then(|d| d.last_ble_name.as_deref())
-                .and_then(fff0::profile);
-            crate::panel::profile(ui, p.as_ref());
+            crate::panel::profile(ui, saved_profile.as_ref());
         } else {
             crate::panel::profile(ui, None);
         }

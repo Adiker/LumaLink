@@ -308,6 +308,7 @@ fn slint_callbacks_drive_the_simulated_controller() {
                     assert!(ui.get_history().contains("Wysłano RGB"));
                     assert!(!ui.get_history().contains("Półka"));
                     assert!(!ui.get_history().contains("device-1"));
+                    assert_eq!(ui.get_gatt_target(), "FFF0 / FFF3");
                     assert_eq!(ui.get_gatt_mode(), "WithoutResponse");
                     let report =
                         panel::diagnostic_report(&ui, &["Wysłano RGB · 255 / 112 / 32.".into()]);
@@ -1032,7 +1033,10 @@ async fn streaming_scan_and_connect_saved_early_exit_work() {
     );
     assert!(log.iter().any(|v| {
         v.state == State::Ready
-            && v.gatt_mode == Some(lumalink::model::gatt::WriteMode::WithoutResponse)
+            && v.gatt_target.is_some_and(|t| {
+                t.mode == lumalink::model::gatt::WriteMode::WithoutResponse
+                    && t.label() == "FFF0 / FFF3"
+            })
     }));
     assert_eq!(*located.lock().unwrap(), vec![binding]);
     assert!(

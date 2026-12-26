@@ -129,33 +129,38 @@ pub enum GattError {
     NotWritable,
 }
 
+/// Verify that discovered GATT services contain a writable FFF3 belonging to FFF0.
+pub fn verify_gatt(services: &[Service]) -> Result<WriteMode, GattError> {
+    let mut targets = services
+        .iter()
+        .filter(|s| s.uuid == SERVICE)
+        .flat_map(|s| &s.characteristics)
+        .filter(|c| c.uuid == WRITE_CHAR);
+    if targets.clone().any(|c| c.write_without_response) {
+        return Ok(WriteMode::WithoutResponse);
+    }
+    if targets.clone().any(|c| c.write) {
+        return Ok(WriteMode::WithResponse);
+    }
+    if targets.next().is_some() {
+        return Err(GattError::NotWritable);
+    }
+    if services
+        .iter()
+        .any(|s| s.characteristics.iter().any(|c| c.uuid == WRITE_CHAR))
+    {
+        return Err(GattError::WrongParent);
+    }
+    if services.iter().any(|s| s.uuid == SERVICE) {
+        return Err(GattError::MissingCharacteristic);
+    }
+    Err(GattError::MissingService)
+}
+
 /// Require a recognized name and a writable FFF3 belonging to FFF0.
 impl Match<'_> {
     pub fn verify_gatt(&self, services: &[Service]) -> Result<WriteMode, GattError> {
-        let mut targets = services
-            .iter()
-            .filter(|s| s.uuid == SERVICE)
-            .flat_map(|s| &s.characteristics)
-            .filter(|c| c.uuid == WRITE_CHAR);
-        if targets.clone().any(|c| c.write_without_response) {
-            return Ok(WriteMode::WithoutResponse);
-        }
-        if targets.clone().any(|c| c.write) {
-            return Ok(WriteMode::WithResponse);
-        }
-        if targets.next().is_some() {
-            return Err(GattError::NotWritable);
-        }
-        if services
-            .iter()
-            .any(|s| s.characteristics.iter().any(|c| c.uuid == WRITE_CHAR))
-        {
-            return Err(GattError::WrongParent);
-        }
-        if services.iter().any(|s| s.uuid == SERVICE) {
-            return Err(GattError::MissingCharacteristic);
-        }
-        Err(GattError::MissingService)
+        verify_gatt(services)
     }
 }
 

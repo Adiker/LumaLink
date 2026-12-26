@@ -98,7 +98,7 @@ async fn drive(
                     .ok_or(Error::NeedsRebinding)?
             }
         };
-        let found = fff0::identify(&c).map_err(|_| Error::ProfileMismatch)?;
+        let found = protocol::identify(&c).map_err(|_| Error::ProfileMismatch)?;
         if !target.profile.is_some_and(|p| p.key == found.profile.key) {
             return Err(Error::ProfileMismatch);
         }
@@ -350,7 +350,7 @@ pub(super) async fn run(
                     Request::ConnectMany(vec![Target {
                         id,
                         candidate: Some(c.clone()),
-                        profile: fff0::identify(c).ok().map(|m| m.profile),
+                        profile: protocol::identify(c).ok().map(|m| m.profile),
                         label: label(c),
                     }])
                 }
@@ -548,9 +548,9 @@ pub(super) async fn run(
             State::Connecting
         };
         if !queued_single {
-            let gatt_mode = lanes
+            let gatt_target = lanes
                 .iter()
-                .filter_map(|l| l.session.as_ref().and_then(|s| s.status().write_mode))
+                .filter_map(|l| l.session.as_ref().and_then(|s| s.status().gatt_target))
                 .next();
             show(View {
                 state,
@@ -567,7 +567,7 @@ pub(super) async fn run(
                 },
                 busy_reset: false,
                 adapters: None,
-                gatt_mode,
+                gatt_target,
             });
         }
         let until = lanes
@@ -591,7 +591,7 @@ pub(super) async fn run(
             Some(Ready(id,session,c))=ready.recv()=>{
                 let lane=lanes.iter_mut().find(|l|l.target.id==id).unwrap();
                 if session.status().state!=SessionState::Ready{continue;}
-                lane.target.profile=fff0::identify(&c).ok().map(|m|m.profile);
+                lane.target.profile = protocol::identify(&c).ok().map(|m| m.profile);
                 lane.target.candidate=Some(c);
                 lane.report.state=State::Ready;
                 lane.report.message=crate::i18n::text("Gotowe", "Ready").into();
@@ -637,7 +637,7 @@ pub(super) async fn run(
         message: crate::i18n::text("Rozłączanie…", "Disconnecting…").into(),
         busy_reset: false,
         adapters: None,
-        gatt_mode: None,
+        gatt_target: None,
     });
     while let Some((id, Some(result), cmd)) = receipts.next().await {
         let lane = lanes.iter_mut().find(|l| l.target.id == id).unwrap();
