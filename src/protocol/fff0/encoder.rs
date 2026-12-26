@@ -128,7 +128,7 @@ impl Encoder {
     fn sound(&self, id: u8) -> Frame {
         let length = match self.catalog {
             Catalog::Melk => 7,
-            Catalog::Lotus => 5,
+            _ => 5,
         };
         [0x7e, length, 3, id | 0x80, 4, 0xff, 0xff, 0, 0xef]
     }
@@ -148,7 +148,7 @@ impl Encoder {
         }
         let sub = match self.catalog {
             Catalog::Melk => 6,
-            Catalog::Lotus => 3,
+            _ => 3,
         };
         Ok([0x7e, 5, 3, id, sub, 0xff, 0xff, 0, 0xef])
     }

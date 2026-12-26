@@ -11,25 +11,8 @@ pub struct Entry {
     pub name: &'static str,
 }
 
-const fn melk(id: u16, group: &'static str, name: &'static str) -> Entry {
-    entry(Catalog::Melk, EffectKind::Effect, id, Some(group), name)
-}
-
-const fn scene(id: u16, name: &'static str) -> Entry {
-    entry(
-        Catalog::Melk,
-        EffectKind::HardwareScene,
-        id,
-        Some("Scenes"),
-        name,
-    )
-}
-
-const fn lotus(id: u16, name: &'static str) -> Entry {
-    entry(Catalog::Lotus, EffectKind::Effect, id, None, name)
-}
-
 const fn entry(
+    driver: Driver,
     catalog: Catalog,
     kind: EffectKind,
     id: u16,
@@ -38,7 +21,7 @@ const fn entry(
 ) -> Entry {
     Entry {
         key: EffectKey {
-            driver: Driver::Fff0,
+            driver,
             catalog,
             kind,
             id,
@@ -48,12 +31,115 @@ const fn entry(
     }
 }
 
+const fn melk(id: u16, group: &'static str, name: &'static str) -> Entry {
+    entry(
+        Driver::Fff0,
+        Catalog::Melk,
+        EffectKind::Effect,
+        id,
+        Some(group),
+        name,
+    )
+}
+
+const fn scene(id: u16, name: &'static str) -> Entry {
+    entry(
+        Driver::Fff0,
+        Catalog::Melk,
+        EffectKind::HardwareScene,
+        id,
+        Some("Scenes"),
+        name,
+    )
+}
+
+const fn lotus(id: u16, name: &'static str) -> Entry {
+    entry(
+        Driver::Fff0,
+        Catalog::Lotus,
+        EffectKind::Effect,
+        id,
+        None,
+        name,
+    )
+}
+
+const fn triones(id: u16, name: &'static str) -> Entry {
+    entry(
+        Driver::Triones,
+        Catalog::Triones,
+        EffectKind::Effect,
+        id,
+        Some("Triones"),
+        name,
+    )
+}
+
+const fn magic_home(id: u16, name: &'static str) -> Entry {
+    entry(
+        Driver::MagicHome,
+        Catalog::MagicHome,
+        EffectKind::Effect,
+        id,
+        Some("MagicHome"),
+        name,
+    )
+}
+
+const TRIONES: &[Entry] = &[
+    triones(0x25, "Seven-Color Cross Fade"),
+    triones(0x26, "Red Gradual Change"),
+    triones(0x27, "Green Gradual Change"),
+    triones(0x28, "Blue Gradual Change"),
+    triones(0x29, "Yellow Gradual Change"),
+    triones(0x2A, "Cyan Gradual Change"),
+    triones(0x2B, "Purple Gradual Change"),
+    triones(0x2C, "White Gradual Change"),
+    triones(0x2D, "Red-Green Cross Fade"),
+    triones(0x2E, "Red-Blue Cross Fade"),
+    triones(0x2F, "Green-Blue Cross Fade"),
+    triones(0x30, "Seven-Color Strobe Flash"),
+    triones(0x31, "Red Strobe Flash"),
+    triones(0x32, "Green Strobe Flash"),
+    triones(0x33, "Blue Strobe Flash"),
+    triones(0x34, "Yellow Strobe Flash"),
+    triones(0x35, "Cyan Strobe Flash"),
+    triones(0x36, "Purple Strobe Flash"),
+    triones(0x37, "White Strobe Flash"),
+    triones(0x38, "Seven-Color Jumping Change"),
+];
+
+const MAGIC_HOME: &[Entry] = &[
+    magic_home(0x25, "Seven-Color Cross Fade"),
+    magic_home(0x26, "Red Gradual Change"),
+    magic_home(0x27, "Green Gradual Change"),
+    magic_home(0x28, "Blue Gradual Change"),
+    magic_home(0x29, "Yellow Gradual Change"),
+    magic_home(0x2A, "Cyan Gradual Change"),
+    magic_home(0x2B, "Purple Gradual Change"),
+    magic_home(0x2C, "White Gradual Change"),
+    magic_home(0x2D, "Red-Green Cross Fade"),
+    magic_home(0x2E, "Red-Blue Cross Fade"),
+    magic_home(0x2F, "Green-Blue Cross Fade"),
+    magic_home(0x30, "Seven-Color Strobe Flash"),
+    magic_home(0x31, "Red Strobe Flash"),
+    magic_home(0x32, "Green Strobe Flash"),
+    magic_home(0x33, "Blue Strobe Flash"),
+    magic_home(0x34, "Yellow Strobe Flash"),
+    magic_home(0x35, "Cyan Strobe Flash"),
+    magic_home(0x36, "Purple Strobe Flash"),
+    magic_home(0x37, "White Strobe Flash"),
+    magic_home(0x38, "Seven-Color Jumping Change"),
+];
+
 include!("catalog_data.rs");
 
 pub fn entries(catalog: Catalog) -> &'static [Entry] {
     match catalog {
         Catalog::Melk => MELK,
         Catalog::Lotus => LOTUS,
+        Catalog::Triones => TRIONES,
+        Catalog::MagicHome => MAGIC_HOME,
     }
 }
 
