@@ -86,6 +86,17 @@ const fn magic_home(id: u16, name: &'static str) -> Entry {
     )
 }
 
+const fn lednetwf(id: u16, name: &'static str) -> Entry {
+    entry(
+        Driver::LednetWf,
+        Catalog::LednetWf,
+        EffectKind::Effect,
+        id,
+        Some("LEDnetWF"),
+        name,
+    )
+}
+
 const TRIONES: &[Entry] = &[
     triones(0x25, "Seven-Color Cross Fade"),
     triones(0x26, "Red Gradual Change"),
@@ -132,6 +143,29 @@ const MAGIC_HOME: &[Entry] = &[
     magic_home(0x38, "Seven-Color Jumping Change"),
 ];
 
+const LEDNETWF: &[Entry] = &[
+    lednetwf(0x25, "Seven-Color Cross Fade"),
+    lednetwf(0x26, "Red Gradual Change"),
+    lednetwf(0x27, "Green Gradual Change"),
+    lednetwf(0x28, "Blue Gradual Change"),
+    lednetwf(0x29, "Yellow Gradual Change"),
+    lednetwf(0x2A, "Cyan Gradual Change"),
+    lednetwf(0x2B, "Purple Gradual Change"),
+    lednetwf(0x2C, "White Gradual Change"),
+    lednetwf(0x2D, "Red-Green Cross Fade"),
+    lednetwf(0x2E, "Red-Blue Cross Fade"),
+    lednetwf(0x2F, "Green-Blue Cross Fade"),
+    lednetwf(0x30, "Seven-Color Strobe Flash"),
+    lednetwf(0x31, "Red Strobe Flash"),
+    lednetwf(0x32, "Green Strobe Flash"),
+    lednetwf(0x33, "Blue Strobe Flash"),
+    lednetwf(0x34, "Yellow Strobe Flash"),
+    lednetwf(0x35, "Cyan Strobe Flash"),
+    lednetwf(0x36, "Purple Strobe Flash"),
+    lednetwf(0x37, "White Strobe Flash"),
+    lednetwf(0x38, "Seven-Color Jumping Change"),
+];
+
 include!("catalog_data.rs");
 
 pub fn entries(catalog: Catalog) -> &'static [Entry] {
@@ -140,6 +174,7 @@ pub fn entries(catalog: Catalog) -> &'static [Entry] {
         Catalog::Lotus => LOTUS,
         Catalog::Triones => TRIONES,
         Catalog::MagicHome => MAGIC_HOME,
+        Catalog::LednetWf => LEDNETWF,
     }
 }
 

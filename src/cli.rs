@@ -1148,9 +1148,11 @@ mod tests {
         let mut cfg = Config::default();
         let triones = groups::tests::lamp("dev-tr", "Triones-1234");
         let magic = groups::tests::lamp("dev-mh", "LEDnet5678");
+        let lednetwf = groups::tests::lamp("dev-wf", "LEDnetWF010033C5C1F6");
         let lotus = groups::tests::lamp("dev-lt", "ELK-BLEDOM");
         cfg.remember(&triones, "Tasma", None).unwrap();
         cfg.remember(&magic, "Sufit", None).unwrap();
+        cfg.remember(&lednetwf, "Pokoj", None).unwrap();
         cfg.remember(&lotus, "Biurko", None).unwrap();
 
         // Triones does not have a separate brightness channel -> rejected before BLE scan.
@@ -1180,6 +1182,19 @@ mod tests {
         .unwrap_err();
         assert!(err_ct.contains("Ct"));
 
+        // LEDnetWF 0x33 (Ctrl_Mini_RGB) has no White or Brightness channel -> rejected before BLE scan.
+        let err_wf_white = resolve_targets(
+            &cfg,
+            &TargetSelector::Device("Pokoj".into()),
+            Look {
+                mode: Some(Mode::White(Percent::try_from(50).unwrap())),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err_wf_white.contains("lednetwf"));
+        assert!(err_wf_white.contains("White"));
+
         // Lotus supports White and CT.
         assert!(
             resolve_targets(
@@ -1196,6 +1211,7 @@ mod tests {
         let txt = format_list(&cfg, false);
         assert!(txt.contains("Tasma (triones, bound)"));
         assert!(txt.contains("Sufit (magichome, bound)"));
+        assert!(txt.contains("Pokoj (lednetwf, bound)"));
         assert!(txt.contains("Biurko (fff0, bound)"));
     }
 }

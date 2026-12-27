@@ -32,7 +32,7 @@ fn driver_for_name(name: &str) -> Option<Driver> {
         .any(|p| upper.starts_with(p))
     {
         Some(Driver::Triones)
-    } else if upper.starts_with("LEDNET") {
+    } else if upper.starts_with("LEDNET") && !upper.starts_with("LEDNETWF") {
         Some(Driver::MagicHome)
     } else {
         None

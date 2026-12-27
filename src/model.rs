@@ -177,6 +177,7 @@ pub enum Driver {
     Fff0,
     Triones,
     MagicHome,
+    LednetWf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -193,6 +194,7 @@ pub enum Catalog {
     Lotus,
     Triones,
     MagicHome,
+    LednetWf,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
