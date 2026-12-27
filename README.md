@@ -27,6 +27,7 @@ The language selector and OLED theme are available from version 0.2.0.
 
 - **Appearance** — follow the system theme or choose Light, Dark or [OLED with a pure black background](docs/images/lumalink-oled-en.png).
 - **Colour and brightness** — pick a colour, enter a hex value like `#FF7020` or adjust brightness separately. Compatible controllers also offer white and colour temperature controls.
+- **Live send** — use the mouse wheel over a slider or dropdown. With live sending enabled, selecting an effect, built-in scene, microphone sensitivity or EQ sends it without a separate click.
 - **Effects** — search by name or ID, set the speed or use the controller’s built-in microphone to react to sound.
 - **Groups** — select several strips and send the same command to all of them. The panel shows the controls they share.
 - **Local scenes** — dim the desk light, turn off the shelf and start an effect behind the monitor in one action. LumaLink saves devices, groups and scenes on your computer, with JSON backup and import.
@@ -42,7 +43,11 @@ verifies the matching writable GATT characteristic before enabling controls.
 | MELK | FFF0 / FFF3 | `MELK-` | 213 | 28 |
 | Lotus | FFF0 / FFF3 | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
 | Triones / HappyLighting | FFD5 / FFD9 | `Triones-`, `Triones+`, `QHM-`, `LEDBlue-` | 20 | — |
-| Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` | 20 | — |
+| Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` (except `LEDnetWF`) | 20 | — |
+| Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20 | — |
+
+**LEDnetWF is experimental.** The Mini RGB (`0x33`) still needs a physical debug2 test.
+A successful GATT write does not confirm a visible change. See [limitations and test plan](docs/lednetwf.md).
 
 The table lists the app’s catalogues. [Hardware tests](docs/f6.md) cover one
 **MELK-OA21 A1 on Linux**. Lotus, Triones, Magic Home, physical BLE on Windows

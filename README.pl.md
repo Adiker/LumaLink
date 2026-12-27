@@ -27,6 +27,7 @@ Przełącznik języka i motyw OLED są dostępne od wersji 0.2.0.
 
 - **Wygląd** — wybierz motyw systemowy, jasny, ciemny lub [OLED z czarnym tłem](docs/images/lumalink-oled-pl.png).
 - **Kolor i jasność** — wybierz kolor z palety lub wpisz kod, np. `#FF7020`. Jasność ustawisz osobno. Zgodne kontrolery pozwalają też ustawić biel i temperaturę barwową.
+- **Wysyłaj na żywo** — kółko myszy zmienia wartość suwaka lub wybór na liście. W trybie na żywo wybór efektu, sceny sprzętowej, czułości lub EQ trafia do kontrolera bez dodatkowego kliknięcia.
 - **Efekty** — wyszukaj efekt po nazwie lub numerze, ustaw szybkość albo włącz reakcję światła na dźwięk z mikrofonu kontrolera.
 - **Grupy** — zaznacz kilka taśm i wyślij do nich to samo polecenie. Panel pokaże funkcje wspólne dla całego wyboru.
 - **Sceny lokalne** — jednym kliknięciem przyciemnij lampę na biurku, wyłącz oświetlenie półki i uruchom efekt za monitorem. LumaLink zapisuje urządzenia, grupy i sceny na komputerze oraz obsługuje eksport i import kopii JSON.
@@ -42,7 +43,11 @@ Bluetooth, a po połączeniu weryfikuje zgodną zapisywalną charakterystykę GA
 | MELK | FFF0 / FFF3 | `MELK-` | 213 | 28 |
 | Lotus | FFF0 / FFF3 | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
 | Triones / HappyLighting | FFD5 / FFD9 | `Triones-`, `Triones+`, `QHM-`, `LEDBlue-` | 20 | — |
-| Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` | 20 | — |
+| Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` (poza `LEDnetWF`) | 20 | — |
+| Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20 | — |
+
+**LEDnetWF jest eksperymentalny.** Dla Mini RGB (`0x33`) czekamy na fizyczny test debug2.
+Zapis GATT nie potwierdza zmiany światła. Sprawdź [ograniczenia i plan testu](docs/lednetwf.md).
 
 Tabela opisuje katalogi dostępne w aplikacji. [Testy sprzętowe](docs/f6.md)
 objęły jeden **MELK-OA21 A1 na Linuksie**. Do sprawdzenia na sprzęcie

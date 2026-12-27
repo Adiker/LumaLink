@@ -20,6 +20,12 @@ Wybranie zakładki, zmiana motywu i otwarcie diagnostyki nie wysyłają ramek.
 | Sceny sprzętowe | Osobna lista w zakładce efektów MELK. Wybór uruchamia funkcję kontrolera po kliknięciu **Uruchom** lub od razu przy włączonej opcji **Wysyłaj na żywo**. |
 | Mikrofon | Włączenie i wyłączenie mikrofonu kontrolera, czułość i numer profilu EQ to osobne polecenia. Aplikacja nie używa mikrofonu komputera. |
 
+Tryb na żywo grupuje edycje przez 60 ms. Wysyła ostatnią wartość każdej
+niezależnej regulacji. Kolor, biel, CT, efekt, scena sprzętowa i EQ wybierają
+jeden tryb wyjścia, więc wygrywa ostatni wybór. Czułość i EQ można zmieniać
+na żywo. Włączanie i wyłączanie mikrofonu wymaga kliknięcia przycisku.
+Kółko zmienia suwak o 5 jednostek, EQ o 1, a listę o jedną pozycję.
+
 ### Dostępność według profilu
 
 | Profil | W | CT | Efekty | Sceny sprzętowe | Mikrofon |
