@@ -343,6 +343,19 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
             crate::Adjustment::Effect => {
                 effect(&ui).map(|key| Command::Mode(Mode::Effect { key, speed: None }))
             }
+            crate::Adjustment::Sensitivity if ui.get_can_mic() => pct.map(Command::Sensitivity),
+            crate::Adjustment::Eq if ui.get_can_mic() && (0..=255).contains(&value) => family(&ui)
+                .map(|catalog| {
+                    Command::Mode(Mode::Effect {
+                        key: EffectKey {
+                            driver: Driver::Fff0,
+                            catalog,
+                            kind: EffectKind::Sound,
+                            id: value as u16,
+                        },
+                        speed: None,
+                    })
+                }),
             _ => None,
         };
         if let Some(cmd) = cmd {

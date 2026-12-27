@@ -42,17 +42,44 @@ component Channel inherits HorizontalLayout {
     in property <bool> active;
     in property <string> description: root.label;
     in property <int> limit: 255;
+    in property <int> wheel-step: 5;
     in property <float> level;
     callback edit(int);
     spacing: 12px;
     Dot { tint: root.tint; }
     RowText { width: 20px; text: root.label; font-weight: 600; }
     changed level => { knob.value = root.level; }
-    knob := Slider {
-        accessible-label: root.description;
+    TouchArea {
+        horizontal-stretch: 1;
         enabled: root.active;
-        maximum: root.limit; step: 1;
-        value: root.level; changed(v) => {root.edit(round(v));}
+        scroll-event(event) => {
+            if !root.active || event.delta-y == 0px {
+                return reject;
+            }
+            if event.delta-y > 0px {
+                if round(root.level) < root.limit {
+                    knob.value = min(root.limit, round(root.level) + root.wheel-step);
+                    root.edit(round(knob.value));
+                }
+                return accept;
+            }
+            if event.delta-y < 0px {
+                if round(root.level) > 0 {
+                    knob.value = max(0, round(root.level) - root.wheel-step);
+                    root.edit(round(knob.value));
+                }
+                return accept;
+            }
+            return reject;
+        }
+        knob := Slider {
+            width: 100%;
+            height: 100%;
+            accessible-label: root.description;
+            enabled: root.active;
+            maximum: root.limit; step: 1;
+            value: root.level; changed(v) => {root.edit(round(v));}
+        }
     }
     RowText {
         width: 50px; horizontal-alignment: right;
@@ -737,7 +764,31 @@ export component MainWindow inherits Window {
                                         Rectangle { y: 8px; height: 8px; border-radius: 4px; background: @linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
                                         in property <float> angle-value: root.hue;
                                         changed angle-value => {hue-bar.value=self.angle-value;}
-                                        hue-bar := Slider { accessible-label: @tr("Hue"); maximum: 359; step: 1; value: root.hue; changed(v) => { root.pick-hsv(v,root.sat,root.val); } }
+                                        TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            scroll-event(event) => {
+                                                if event.delta-y == 0px {
+                                                    return reject;
+                                                }
+                                                if event.delta-y > 0px {
+                                                    if round(root.hue) < 359 {
+                                                        hue-bar.value = min(359, round(root.hue) + 5);
+                                                        root.pick-hsv(hue-bar.value, root.sat, root.val);
+                                                    }
+                                                    return accept;
+                                                }
+                                                if event.delta-y < 0px {
+                                                    if round(root.hue) > 0 {
+                                                        hue-bar.value = max(0, round(root.hue) - 5);
+                                                        root.pick-hsv(hue-bar.value, root.sat, root.val);
+                                                    }
+                                                    return accept;
+                                                }
+                                                return reject;
+                                            }
+                                            hue-bar := Slider { width: 100%; height: 100%; accessible-label: @tr("Hue"); maximum: 359; step: 1; value: root.hue; changed(v) => { root.pick-hsv(v,root.sat,root.val); } }
+                                        }
                                     }
                                     HorizontalLayout {
                                         spacing: 8px;
@@ -832,12 +883,12 @@ export component MainWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 10px;
-                                    Channel { label: "%"; description: @tr("Microphone sensitivity"); tint: #00b3ac; level: root.sensitivity; edit(v) => {root.sensitivity = v;} active: root.live; limit: 100; }
+                                    Channel { label: "%"; description: @tr("Microphone sensitivity"); tint: #00b3ac; level: root.sensitivity; edit(v) => {root.sensitivity = v; root.live-adjust(Adjustment.sensitivity, v);} active: root.live; limit: 100; }
                                     Button { text: @tr("Send sensitivity"); enabled: root.live; clicked => {root.adjust(Adjustment.sensitivity,round(root.sensitivity));} }
                                 }
                                 if root.family != "": HorizontalLayout {
                                     spacing: 10px;
-                                    Channel { label: "EQ"; tint: #ba8bff; level: root.eq; edit(v) => {root.eq = v;} active: root.live; }
+                                    Channel { label: "EQ"; tint: #ba8bff; level: root.eq; wheel-step: 1; edit(v) => {root.eq = v; root.live-adjust(Adjustment.eq, v);} active: root.live; }
                                     Button { text: @tr("Send EQ mode"); enabled: root.live; clicked => {root.adjust(Adjustment.eq,round(root.eq));} }
                                 }
                             }

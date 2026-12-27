@@ -36,7 +36,7 @@ ponownie sprawdza profil przed zapisem.
 
 ## Klawiatura i skala
 
-Tab i Shift+Tab zmieniają fokus. Na suwaku użyj strzałek w lewo i w prawo.
+Tab i Shift+Tab zmieniają fokus. Na suwaku użyj strzałek w lewo i w prawo albo kółka myszy.
 Enter w polu HEX zatwierdza sześć cyfr szesnastkowych z opcjonalnym znakiem
 `#`. Escape zamyka dodatkowy widok, anuluje oczekujące potwierdzenie,
 skanowanie lub łączenie, a w panelu przywraca zakładkę koloru.

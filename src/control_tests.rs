@@ -250,7 +250,7 @@ fn check_wheel_and_live_effects() {
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(80),
+        Duration::from_millis(120),
         move || {
             let ui = weak.unwrap();
             match state.get() {
@@ -292,6 +292,22 @@ fn check_wheel_and_live_effects() {
                     });
                     assert_eq!(ui.get_theme_index(), 0);
                     assert_eq!(*tc.borrow(), vec![1, 2, 1, 0]);
+
+                    // Scroll the Brightness Channel slider: wheel up increases (+5), wheel down decreases (-5).
+                    assert_eq!(ui.get_light(), 50.0);
+                    let brightness_pos = LogicalPosition::new(300.0, 372.0);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: brightness_pos,
+                        delta_x: 0.0,
+                        delta_y: 60.0,
+                    });
+                    assert_eq!(ui.get_light(), 55.0);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: brightness_pos,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+                    assert_eq!(ui.get_light(), 50.0);
 
                     // Scroll the Catalogue WheelComboBox inside ScrollView with live_control on:
                     // it should advance effect_index and send the effect without clicking Run.
