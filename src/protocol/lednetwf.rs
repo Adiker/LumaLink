@@ -238,6 +238,7 @@ fn wrap_frame(raw: &[u8], seq: u8) -> EncodedFrame {
 pub struct Encoder {
     profile: Profile,
     uses_0x38_effects: bool,
+    compact_rgb_mini: bool,
     seq: AtomicU8,
 }
 
@@ -248,6 +249,7 @@ impl Encoder {
         Some(Self {
             profile,
             uses_0x38_effects: spec.uses_0x38_effects,
+            compact_rgb_mini: parse_product_id(name) == Some(0x0033),
             seq: AtomicU8::new(0),
         })
     }
@@ -263,6 +265,18 @@ impl Encoder {
     ) -> Result<Vec<EncodedFrame>, ModelError> {
         self.profile.validate_command(output, command)?;
         let frame = match command {
+            // Ctrl_Mini_RGB (0x0033) accepts effects on firmware that ignores
+            // extended RGB. Use its short colour_data and switch_led templates.
+            Command::Power(on) if self.compact_rgb_mini => {
+                let mut raw = [0x71, if on { 0x23 } else { 0x24 }, 0x0F, 0];
+                raw[3] = checksum(&raw[..3]);
+                wrap_frame(&raw, self.next_seq())
+            }
+            Command::Mode(Mode::Rgb(rgb)) if self.compact_rgb_mini => {
+                let mut raw = [0x31, rgb.red, rgb.green, rgb.blue, 0, 0, 0x0F, 0];
+                raw[7] = checksum(&raw[..7]);
+                wrap_frame(&raw, self.next_seq())
+            }
             Command::Power(on) => {
                 let mut raw = [
                     0x3B,
