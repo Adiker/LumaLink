@@ -36,6 +36,34 @@ component Dot inherits Rectangle {
     }
 }
 
+component WheelSlider inherits TouchArea {
+    in property <string> description;
+    in property <int> limit;
+    in property <int> wheel-step: 5;
+    in property <float> level;
+    callback edit(int);
+
+    changed level => { knob.value = root.level; }
+    scroll-event(event) => {
+        if !root.enabled || event.delta-y == 0px { return reject; }
+        let current = round(root.level);
+        let next = clamp(current + (event.delta-y > 0px ? root.wheel-step : -root.wheel-step), 0, root.limit);
+        if next != current {
+            knob.value = next;
+            root.edit(next);
+        }
+        return accept;
+    }
+    knob := Slider {
+        width: 100%; height: 100%;
+        accessible-label: root.description;
+        enabled: root.enabled;
+        maximum: root.limit; step: 1;
+        value: root.level;
+        changed(v) => { if round(v) != round(root.level) { root.edit(round(v)); } }
+    }
+}
+
 component Channel inherits HorizontalLayout {
     in property <string> label;
     in property <color> tint;
@@ -48,38 +76,14 @@ component Channel inherits HorizontalLayout {
     spacing: 12px;
     Dot { tint: root.tint; }
     RowText { width: 20px; text: root.label; font-weight: 600; }
-    changed level => { knob.value = root.level; }
-    TouchArea {
+    WheelSlider {
         horizontal-stretch: 1;
         enabled: root.active;
-        scroll-event(event) => {
-            if !root.active || event.delta-y == 0px {
-                return reject;
-            }
-            if event.delta-y > 0px {
-                if round(root.level) < root.limit {
-                    knob.value = min(root.limit, round(root.level) + root.wheel-step);
-                    root.edit(round(knob.value));
-                }
-                return accept;
-            }
-            if event.delta-y < 0px {
-                if round(root.level) > 0 {
-                    knob.value = max(0, round(root.level) - root.wheel-step);
-                    root.edit(round(knob.value));
-                }
-                return accept;
-            }
-            return reject;
-        }
-        knob := Slider {
-            width: 100%;
-            height: 100%;
-            accessible-label: root.description;
-            enabled: root.active;
-            maximum: root.limit; step: 1;
-            value: root.level; changed(v) => {root.edit(round(v));}
-        }
+        description: root.description;
+        limit: root.limit;
+        level: root.level;
+        wheel-step: root.wheel-step;
+        edit(v) => { root.edit(v); }
     }
     RowText {
         width: 50px; horizontal-alignment: right;
@@ -173,6 +177,7 @@ export component MainWindow inherits Window {
     in property <[string]> scene-effects;
     in-out property <int> scene-effect-index: -1;
     callback toggle-live(bool);
+    callback cancel-live();
     callback live-brightness(int);
     callback live-adjust(Adjustment, int);
     callback forget-saved();
@@ -731,7 +736,7 @@ export component MainWindow inherits Window {
                                 CheckBox {
                                     text: @tr("Live send");
                                     checked <=> root.live-control;
-                                    toggled => { root.toggle-live(self.checked); }
+                                    toggled => { if !self.checked { root.cancel-live(); } root.toggle-live(self.checked); }
                                 }
                                 Button { text: @tr("On"); enabled: root.live; clicked => { root.power(true); } }
                                 Button { text: @tr("Off"); enabled: root.live; clicked => { root.power(false); } }
@@ -762,32 +767,12 @@ export component MainWindow inherits Window {
                                     Rectangle {
                                         height: 24px;
                                         Rectangle { y: 8px; height: 8px; border-radius: 4px; background: @linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
-                                        in property <float> angle-value: root.hue;
-                                        changed angle-value => {hue-bar.value=self.angle-value;}
-                                        TouchArea {
-                                            width: 100%;
-                                            height: 100%;
-                                            scroll-event(event) => {
-                                                if event.delta-y == 0px {
-                                                    return reject;
-                                                }
-                                                if event.delta-y > 0px {
-                                                    if round(root.hue) < 359 {
-                                                        hue-bar.value = min(359, round(root.hue) + 5);
-                                                        root.pick-hsv(hue-bar.value, root.sat, root.val);
-                                                    }
-                                                    return accept;
-                                                }
-                                                if event.delta-y < 0px {
-                                                    if round(root.hue) > 0 {
-                                                        hue-bar.value = max(0, round(root.hue) - 5);
-                                                        root.pick-hsv(hue-bar.value, root.sat, root.val);
-                                                    }
-                                                    return accept;
-                                                }
-                                                return reject;
-                                            }
-                                            hue-bar := Slider { width: 100%; height: 100%; accessible-label: @tr("Hue"); maximum: 359; step: 1; value: root.hue; changed(v) => { root.pick-hsv(v,root.sat,root.val); } }
+                                        WheelSlider {
+                                            width: 100%; height: 100%;
+                                            description: @tr("Hue");
+                                            limit: 359;
+                                            level: root.hue;
+                                            edit(v) => { root.pick-hsv(v, root.sat, root.val); }
                                         }
                                     }
                                     HorizontalLayout {

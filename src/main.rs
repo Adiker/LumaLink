@@ -563,6 +563,7 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
         };
         match tx.try_send(request) {
             Ok(()) if transition => {
+                ui.invoke_cancel_live();
                 ui.set_idle(false);
                 ui.set_ready(false);
                 ui.set_scanning(false);
@@ -589,7 +590,7 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
     let f = send.clone();
     ui.on_search(move || f(Request::Scan));
     let f = send.clone();
-    panel::bind(ui, send.clone());
+    let manual = panel::bind(ui, send.clone());
     let shared = library.clone();
     let weak = ui.as_weak();
     ui.on_select_profile(move |i| {
@@ -669,9 +670,9 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
     });
     let f = send.clone();
     ui.on_stop(move || f(Request::Stop));
-    let f = send.clone();
-    ui.on_power(move |on| f(Request::Send(Command::Power(on))));
-    let f = send.clone();
+    let f = manual.clone();
+    ui.on_power(move |on| f(Command::Power(on)));
+    let f = manual.clone();
     let weak = ui.as_weak();
     let shared = library.clone();
     ui.on_send_rgb(move |r, g, b| {
@@ -680,12 +681,12 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
                 .lock()
                 .unwrap()
                 .remember_recent_color(&weak.unwrap(), rgb);
-            f(Request::Send(Command::Mode(Mode::Rgb(rgb))))
+            f(Command::Mode(Mode::Rgb(rgb)))
         }
     });
     ui.on_brightness(move |value| {
         if let Ok(p) = Percent::try_from(value) {
-            send(Request::Send(Command::Brightness(p)))
+            manual(Command::Brightness(p))
         }
     });
 }
@@ -745,6 +746,9 @@ fn updates(
             };
             ui.set_idle(view.state == State::Idle);
             ui.set_scanning(view.state == State::Scanning);
+            if view.state != State::Ready && !ui.get_scene_pending() {
+                ui.invoke_cancel_live();
+            }
             ui.set_ready(view.state == State::Ready);
             ui.set_closing(view.state == State::Closing);
             ui.set_busy_reset(view.busy_reset);

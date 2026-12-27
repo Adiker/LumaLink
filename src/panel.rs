@@ -158,6 +158,7 @@ pub fn profile(ui: &MainWindow, p: Option<&Profile>) {
 }
 
 pub fn capabilities(ui: &MainWindow, caps: lumalink::model::Capabilities) {
+    ui.invoke_cancel_live();
     ui.set_family(
         match caps.effects {
             Some(Catalog::Melk) => "MELK",
@@ -203,9 +204,12 @@ fn filter(ui: &MainWindow) {
 }
 
 fn effect(ui: &MainWindow) -> Option<EffectKey> {
-    matches(family(ui)?, ui.get_scenes(), &ui.get_query())
-        .get(ui.get_effect_index() as usize)
-        .map(|e| e.key)
+    ui.get_effects()
+        .as_any()
+        .downcast_ref::<CatalogModel>()?
+        .entries
+        .get(usize::try_from(ui.get_effect_index()).ok()?)
+        .map(|entry| entry.key)
 }
 
 pub fn document_labels(ui: &MainWindow) {
@@ -226,10 +230,71 @@ pub fn document_labels(ui: &MainWindow) {
     ));
 }
 
-pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
+fn adjustment(ui: &MainWindow, action: crate::Adjustment, value: i32) -> Option<Command> {
+    let pct = Percent::try_from(value).ok();
+    match action {
+        crate::Adjustment::White if ui.get_can_white() => {
+            pct.map(|p| Command::Mode(Mode::White(p)))
+        }
+        crate::Adjustment::Ct if ui.get_can_ct() => {
+            pct.map(|warm| Command::Mode(Mode::Ct(WhiteMix { warm })))
+        }
+        crate::Adjustment::Speed if ui.get_can_speed() => pct.map(Command::Speed),
+        crate::Adjustment::Effect => {
+            effect(ui).map(|key| Command::Mode(Mode::Effect { key, speed: None }))
+        }
+        crate::Adjustment::Mic if ui.get_can_mic() => Some(Command::Microphone(value != 0)),
+        crate::Adjustment::Sensitivity if ui.get_can_mic() => pct.map(Command::Sensitivity),
+        crate::Adjustment::Eq if ui.get_can_mic() && (0..=255).contains(&value) => {
+            family(ui).map(|catalog| {
+                Command::Mode(Mode::Effect {
+                    key: EffectKey {
+                        driver: Driver::Fff0,
+                        catalog,
+                        kind: EffectKind::Sound,
+                        id: value as u16,
+                    },
+                    speed: None,
+                })
+            })
+        }
+        _ => None,
+    }
+}
+
+// One final value per independent control. All modes share the same output.
+// Keep the order of the last edits, e.g. select an effect before setting speed.
+#[derive(Default)]
+struct LiveEdits(Vec<Command>);
+
+impl LiveEdits {
+    fn supersede(&mut self, cmd: Command) {
+        self.0.retain(|old| match cmd {
+            Command::Power(_) => false,
+            Command::Microphone(_) => !matches!(old, Command::Mode(Mode::Effect { key, .. }) if key.kind == EffectKind::Sound),
+            _ => std::mem::discriminant(old) != std::mem::discriminant(&cmd),
+        });
+    }
+
+    fn push(&mut self, cmd: Command) {
+        self.supersede(cmd);
+        self.0.push(cmd);
+    }
+}
+
+pub fn bind(
+    ui: &MainWindow,
+    send: impl Fn(Request) + 'static,
+) -> impl Fn(Command) + Clone + 'static {
     let send = Rc::new(send);
-    let pending_live: Rc<RefCell<Option<Command>>> = Rc::new(RefCell::new(None));
+    let pending_live = Rc::new(RefCell::new(LiveEdits::default()));
     let live_timer = Rc::new(slint::Timer::default());
+    let pending = pending_live.clone();
+    let timer = live_timer.clone();
+    ui.on_cancel_live(move || {
+        timer.stop();
+        pending.borrow_mut().0.clear();
+    });
     let schedule_live = {
         let weak = ui.as_weak();
         let pending = pending_live.clone();
@@ -240,7 +305,10 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
             if !ui.get_live_control() || !ui.get_live() {
                 return;
             }
-            *pending.borrow_mut() = Some(cmd);
+            if matches!(cmd, Command::Brightness(_)) && !ui.get_can_brightness() {
+                return;
+            }
+            pending.borrow_mut().push(cmd);
             if !timer.running() {
                 let weak_fire = weak.clone();
                 let pending_fire = pending.clone();
@@ -253,10 +321,11 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
                             return;
                         };
                         if !ui.get_live_control() || !ui.get_live() {
-                            pending_fire.borrow_mut().take();
+                            pending_fire.borrow_mut().0.clear();
                             return;
                         }
-                        if let Some(cmd) = pending_fire.borrow_mut().take() {
+                        let edits = std::mem::take(&mut pending_fire.borrow_mut().0);
+                        for cmd in edits {
                             send_fire(Request::Send(cmd));
                         }
                     },
@@ -331,34 +400,11 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
     let live_adj = schedule_live;
     ui.on_live_adjust(move |action, value| {
         let ui = weak.unwrap();
-        let pct = Percent::try_from(value).ok();
-        let cmd = match action {
-            crate::Adjustment::White if ui.get_can_white() => {
-                pct.map(|p| Command::Mode(Mode::White(p)))
-            }
-            crate::Adjustment::Ct if ui.get_can_ct() => {
-                pct.map(|warm| Command::Mode(Mode::Ct(WhiteMix { warm })))
-            }
-            crate::Adjustment::Speed if ui.get_can_speed() => pct.map(Command::Speed),
-            crate::Adjustment::Effect => {
-                effect(&ui).map(|key| Command::Mode(Mode::Effect { key, speed: None }))
-            }
-            crate::Adjustment::Sensitivity if ui.get_can_mic() => pct.map(Command::Sensitivity),
-            crate::Adjustment::Eq if ui.get_can_mic() && (0..=255).contains(&value) => family(&ui)
-                .map(|catalog| {
-                    Command::Mode(Mode::Effect {
-                        key: EffectKey {
-                            driver: Driver::Fff0,
-                            catalog,
-                            kind: EffectKind::Sound,
-                            id: value as u16,
-                        },
-                        speed: None,
-                    })
-                }),
-            _ => None,
-        };
-        if let Some(cmd) = cmd {
+        if ui.get_live_control()
+            && ui.get_live()
+            && !matches!(action, crate::Adjustment::Mic)
+            && let Some(cmd) = adjustment(&ui, action, value)
+        {
             live_adj(cmd);
         }
     });
@@ -377,43 +423,23 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
     let weak = ui.as_weak();
     ui.on_filter(move || filter(&weak.unwrap()));
     let weak = ui.as_weak();
+    let manual = move |cmd: Command| {
+        pending_live.borrow_mut().supersede(cmd);
+        if pending_live.borrow().0.is_empty() {
+            live_timer.stop();
+        }
+        send(Request::Send(cmd));
+    };
+    let adjust = manual.clone();
     ui.on_adjust(move |action, value| {
         let ui = weak.unwrap();
-        if !ui.get_live() {
-            return;
-        }
-        let pct = Percent::try_from(value).ok();
-        let cmd = match action {
-            crate::Adjustment::White if ui.get_can_white() => {
-                pct.map(|p| Command::Mode(Mode::White(p)))
-            }
-            crate::Adjustment::Ct if ui.get_can_ct() => {
-                pct.map(|warm| Command::Mode(Mode::Ct(WhiteMix { warm })))
-            }
-            crate::Adjustment::Speed if ui.get_can_speed() => pct.map(Command::Speed),
-            crate::Adjustment::Effect => {
-                effect(&ui).map(|key| Command::Mode(Mode::Effect { key, speed: None }))
-            }
-            crate::Adjustment::Mic if ui.get_can_mic() => Some(Command::Microphone(value != 0)),
-            crate::Adjustment::Sensitivity if ui.get_can_mic() => pct.map(Command::Sensitivity),
-            crate::Adjustment::Eq if ui.get_can_mic() && (0..=255).contains(&value) => family(&ui)
-                .map(|catalog| {
-                    Command::Mode(Mode::Effect {
-                        key: EffectKey {
-                            driver: Driver::Fff0,
-                            catalog,
-                            kind: EffectKind::Sound,
-                            id: value as u16,
-                        },
-                        speed: None,
-                    })
-                }),
-            _ => None,
-        };
-        if let Some(cmd) = cmd {
-            send(Request::Send(cmd));
+        if ui.get_live()
+            && let Some(cmd) = adjustment(&ui, action, value)
+        {
+            adjust(cmd);
         }
     });
+    manual
 }
 
 #[allow(dead_code)]
@@ -468,7 +494,7 @@ pub fn diagnostic_report(ui: &MainWindow, events: &[String]) -> String {
     let gatt_mode = ui.get_gatt_mode();
     let gatt_target = ui.get_gatt_target();
     let gatt_ep = if gatt_target.is_empty() {
-        "FFF0 / FFF3"
+        "endpoint unavailable"
     } else {
         gatt_target.as_str()
     };
@@ -627,6 +653,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn live_edits_preserve_independent_values_and_manual_overrides() {
+        let mut edits = LiveEdits::default();
+        for n in 0..=100 {
+            let p = Percent::try_from(n).unwrap();
+            edits.push(Command::Brightness(p));
+            edits.push(Command::Speed(p));
+            edits.push(Command::Sensitivity(p));
+        }
+        assert_eq!(
+            edits.0,
+            [
+                Command::Brightness(Percent::FULL),
+                Command::Speed(Percent::FULL),
+                Command::Sensitivity(Percent::FULL),
+            ]
+        );
+        edits.supersede(Command::Speed(Percent::ZERO));
+        assert_eq!(
+            edits.0,
+            [
+                Command::Brightness(Percent::FULL),
+                Command::Sensitivity(Percent::FULL)
+            ]
+        );
+        edits.supersede(Command::Power(false));
+        assert!(edits.0.is_empty());
+    }
+
+    #[test]
     fn actionable_errors_are_distinct() {
         use OperationError::*;
         for (error, hint) in [
@@ -657,7 +712,7 @@ pub(crate) mod tests {
     pub(crate) fn check_callbacks() {
         let ui = MainWindow::new().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        bind(&ui, move |r| tx.send(r).unwrap());
+        let _manual = bind(&ui, move |r| tx.send(r).unwrap());
         profile(&ui, fff0::profile("MELK-OA21 A1").as_ref());
         assert!(!ui.get_can_white() && !ui.get_can_ct());
         assert!(ui.get_can_scene() && ui.get_can_mic());
@@ -742,6 +797,19 @@ pub(crate) mod tests {
                 );
             }
         }
+        profile(
+            &ui,
+            lumalink::protocol::lednetwf::profile("LEDnetWF010033AABBCC").as_ref(),
+        );
+        assert!(!ui.get_can_brightness() && !ui.get_can_mic());
+        assert!(!diagnostic_report(&ui, &[]).contains("FFF0 / FFF3"));
+        ui.invoke_adjust(Eq, 1);
+        ui.invoke_adjust(Sensitivity, 100);
+        assert!(rx.try_recv().is_err());
+        ui.invoke_adjust(Effect, 0);
+        assert!(
+            matches!(next(), Command::Mode(Mode::Effect { key, .. }) if key.driver == Driver::LednetWf)
+        );
         // Live effect adjustment must stay silent when live_control is off or not live.
         profile(&ui, fff0::profile("MELK-OA21 A1").as_ref());
         ui.set_effect_index(1);
