@@ -248,11 +248,26 @@ fn check_wheel_and_live_effects() {
     let weak = ui.as_weak();
     let tc = theme_changes.clone();
     let timer = slint::Timer::default();
+    // A cold GL context or Wayland configure can outlast the first timer
+    // period. Give the event loop a layout pass and wait for actual replies.
+    let mut first_tick = true;
+    let started = std::time::Instant::now();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(120),
         move || {
             let ui = weak.unwrap();
+            assert!(started.elapsed() < Duration::from_secs(12), "stuck at step {}", state.get());
+            if first_tick {
+                first_tick = false;
+                return;
+            }
+            let reply = if matches!(state.get(), 1 | 2 | 4) {
+                let Ok(request) = rx.try_recv() else { return };
+                Some(request)
+            } else {
+                None
+            };
             match state.get() {
                 0 => {
                     let size = ui.window().size();
@@ -333,7 +348,7 @@ fn check_wheel_and_live_effects() {
                 }
                 1 => {
                     let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) =
-                        rx.try_recv().expect("live effect command should be sent")
+                        reply.unwrap()
                     else {
                         panic!("expected live Effect command");
                     };
@@ -347,9 +362,7 @@ fn check_wheel_and_live_effects() {
                     ui.invoke_live_adjust(crate::Adjustment::Effect, 0);
                 }
                 2 => {
-                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) = rx
-                        .try_recv()
-                        .expect("live built-in scene command should be sent")
+                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) = reply.unwrap()
                     else {
                         panic!("expected live HardwareScene command");
                     };
@@ -377,8 +390,8 @@ fn check_wheel_and_live_effects() {
                 4 => {
                     // Sensitivity stops at 100 while EQ continues to 255.
                     assert!(matches!(
-                        rx.try_recv(),
-                        Ok(Request::Send(Command::Sensitivity(p))) if p.value() == 100
+                        reply,
+                        Some(Request::Send(Command::Sensitivity(p))) if p.value() == 100
                     ));
                     let Request::Send(Command::Mode(Mode::Effect { key, .. })) =
                         rx.try_recv().unwrap()
