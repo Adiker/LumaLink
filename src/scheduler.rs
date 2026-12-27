@@ -151,8 +151,10 @@ pub fn next_event(
                     i64::from(hour) * 60 + i64::from(minute)
                 }
                 ScheduleTrigger::Solar { event, offset_min } => {
-                    let loc = location?;
-                    let base = solar_minutes_local(day, loc, event)?;
+                    let Some(base) = location.and_then(|loc| solar_minutes_local(day, loc, event))
+                    else {
+                        continue;
+                    };
                     (i64::from(base) + i64::from(offset_min)).clamp(0, 1439)
                 }
             };
@@ -163,6 +165,10 @@ pub fn next_event(
             if best.as_ref().is_none_or(|(b, _, _)| delta_sec < *b) {
                 best = Some((delta_sec, rule.name.clone(), rule.action));
             }
+        }
+        // Later local dates cannot beat a valid event on this date.
+        if best.is_some() {
+            break;
         }
     }
 
@@ -391,5 +397,73 @@ mod tests {
         assert_eq!(next.rule_name, "Sunset on");
         assert_eq!(next.action, AutomationAction::PowerAll { on: true });
         assert!(next.wait < Duration::from_secs(3600));
+    }
+
+    fn mixed_rules(location: Option<Location>, solar_first: bool) {
+        let now = LocalDateTime {
+            year: 2026,
+            month: 6,
+            day: 21,
+            weekday_mon0: 6,
+            hour: 12,
+            minute: 0,
+            second: 1,
+            utc_offset_min: 120,
+        };
+        let mut rules = [
+            ScheduleRule {
+                name: "clock".into(),
+                enabled: true,
+                days: 127,
+                trigger: ScheduleTrigger::FixedTime {
+                    hour: 12,
+                    minute: 1,
+                },
+                action: AutomationAction::PowerAll { on: false },
+            },
+            ScheduleRule {
+                name: "sun".into(),
+                enabled: true,
+                days: 127,
+                trigger: ScheduleTrigger::Solar {
+                    event: SolarEvent::Sunset,
+                    offset_min: 0,
+                },
+                action: AutomationAction::PowerAll { on: true },
+            },
+        ];
+        if solar_first {
+            rules.reverse();
+        }
+        assert_eq!(
+            next_event(now, &rules, location),
+            Some(NextEvent {
+                wait: Duration::from_secs(59),
+                rule_name: "clock".into(),
+                action: AutomationAction::PowerAll { on: false },
+            })
+        );
+    }
+
+    const TROMSO: Location = Location {
+        lat: 69.65,
+        lon: 18.96,
+    };
+
+    #[test]
+    fn mixed_missing_location_first() {
+        mixed_rules(None, true);
+    }
+    #[test]
+    fn mixed_missing_location_last() {
+        mixed_rules(None, false);
+    }
+    #[test]
+    fn mixed_polar_day_first() {
+        mixed_rules(Some(TROMSO), true);
+    }
+    #[test]
+    fn mixed_polar_day_last() {
+        mixed_rules(Some(TROMSO), false);
     }
 }
