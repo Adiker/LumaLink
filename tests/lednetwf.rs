@@ -259,29 +259,17 @@ fn encodes_lednetwf_0x33_frames_and_rejects_unsupported() {
     assert_eq!(enc.driver(), Driver::LednetWf);
     assert!(enc.init_frames().is_empty());
 
-    // seq=0: Power ON (0x3B 0x23 ... 0x32 ... cks=0x90)
+    // seq=0: Power ON
     let on = enc.encode(Output::Main, Command::Power(true)).unwrap();
     assert_eq!(on.len(), 1);
-    verify_transport_frame(
-        on[0].as_slice(),
-        0,
-        &[
-            0x3B, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x90,
-        ],
-    );
+    verify_transport_frame(on[0].as_slice(), 0, &[0x71, 0x23, 0x0F, 0xA3]);
 
-    // seq=1: Power OFF (0x3B 0x24 ... 0x32 ... cks=0x91)
+    // seq=1: Power OFF
     let off = enc.encode(Output::Main, Command::Power(false)).unwrap();
-    verify_transport_frame(
-        off[0].as_slice(),
-        1,
-        &[
-            0x3B, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x91,
-        ],
-    );
+    verify_transport_frame(off[0].as_slice(), 1, &[0x71, 0x24, 0x0F, 0xA4]);
 
-    // seq=2: RGB (0x31 FF 70 20 00 00 F0 0F cks)
-    // cks = (0x31 + 0xFF + 0x70 + 0x20 + 0xF0 + 0x0F) & 0xFF = 0xBF
+    // seq=2: RGB (0x31 FF 70 20 00 00 0F cks)
+    // cks = (0x31 + 0xFF + 0x70 + 0x20 + 0x0F) & 0xFF = 0xCF
     let rgb = enc
         .encode(
             Output::Main,
@@ -295,7 +283,7 @@ fn encodes_lednetwf_0x33_frames_and_rejects_unsupported() {
     verify_transport_frame(
         rgb[0].as_slice(),
         2,
-        &[0x31, 0xFF, 0x70, 0x20, 0x00, 0x00, 0xF0, 0x0F, 0xBF],
+        &[0x31, 0xFF, 0x70, 0x20, 0x00, 0x00, 0x0F, 0xCF],
     );
 
     // All 20 SIMPLE effects (0x25..=0x38) use 0x38 format on 0x33 with brightness=100 (0x64).
@@ -552,34 +540,50 @@ async fn session_drives_lednetwf_0x33_with_notify_subscribe_and_no_speculative_w
         );
         assert_eq!(*mode, WriteMode::WithoutResponse);
     }
-    verify_transport_frame(
-        &writes[0].1,
-        0,
-        &[
-            0x3B, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x90,
-        ],
-    );
+    verify_transport_frame(&writes[0].1, 0, &[0x71, 0x23, 0x0F, 0xA3]);
     let rgb_cks = 0x31u8
         .wrapping_add(10)
         .wrapping_add(20)
         .wrapping_add(30)
-        .wrapping_add(0xF0)
         .wrapping_add(0x0F);
     verify_transport_frame(
         &writes[1].1,
         1,
-        &[0x31, 10, 20, 30, 0x00, 0x00, 0xF0, 0x0F, rgb_cks],
+        &[0x31, 10, 20, 30, 0x00, 0x00, 0x0F, rgb_cks],
     );
     let fx_cks = 0x38u8
         .wrapping_add(0x25)
         .wrapping_add(0x10)
         .wrapping_add(0x64);
     verify_transport_frame(&writes[2].1, 2, &[0x38, 0x25, 0x10, 0x64, fx_cks]);
+    verify_transport_frame(&writes[3].1, 3, &[0x71, 0x24, 0x0F, 0xA4]);
+}
+
+#[test]
+fn compact_frames_are_specific_to_product_0033() {
+    let color = Command::Mode(Mode::Rgb(Rgb {
+        red: 37,
+        green: 13,
+        blue: 160,
+    }));
+    let mini = protocol::encoder(Driver::LednetWf, "LEDnetWF010033C5C1F6").unwrap();
+    // Replay the first RGB request from the affected controller.
     verify_transport_frame(
-        &writes[3].1,
-        3,
-        &[
-            0x3B, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x91,
-        ],
+        mini.encode(Output::Main, color).unwrap()[0].as_slice(),
+        0,
+        &[0x31, 0x25, 0x0D, 0xA0, 0, 0, 0x0F, 0x12],
     );
+    for name in ["LEDnetWF01003CC5C1F6", "LEDnetWF010007C5C1F6", "LEDnetWF"] {
+        let enc = protocol::encoder(Driver::LednetWf, name).unwrap();
+        verify_transport_frame(
+            enc.encode(Output::Main, color).unwrap()[0].as_slice(),
+            0,
+            &[0x31, 0x25, 0x0D, 0xA0, 0, 0, 0xF0, 0x0F, 0x02],
+        );
+        verify_transport_frame(
+            enc.encode(Output::Main, Command::Power(true)).unwrap()[0].as_slice(),
+            1,
+            &[0x3B, 0x23, 0, 0, 0, 0, 0, 0, 0, 0x32, 0, 0, 0x90],
+        );
+    }
 }
