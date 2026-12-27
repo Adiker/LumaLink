@@ -1,3 +1,8 @@
+# LumaLink 0.4.2
+
+- Dodano eksperymentalną obsługę kontrolerów BLE **Zengge `LEDnetWF`** (`FFFF` / `FF01`, opcjonalne powiadomienia `FF02`), w tym wariantu `LEDnetWF010033...` (`0x33` / `Ctrl_Mini_RGB`) oraz wariantów RGBW i RGBCW, z rozdzieleniem prefiksu `LEDnetWF` od starszego sterownika `MagicHome` (`FFE5` / `FFE9`), 8-bajtowym nagłówkiem transportowym BLE i katalogiem 20 wbudowanych efektów SIMPLE (`0x38` / `0x61`).
+- Zaktualizowano panel, diagnostykę i walidację możliwości CLI (`lumalink ctl`) o rodzinę `LEDnetWF` oraz zweryfikowano brak regresji budżetów RAM i CPU (zerowe alokacje na ścieżce kodowania ramek, brak nowych zależności).
+
 # LumaLink 0.4.1
 
 - Naprawiono artefakty i przekłamania renderowania interfejsu w rendererze Software na Waylandzie przy skalowaniu innym niż 100% oraz przenoszeniu okna między monitorami o różnym DPI (obejście braku zerowania wieku bufora przy zmianie rozmiaru w `softbuffer 0.4.8` przez wymuszenie pełnego przerysowania obu naprzemiennych buforów).
