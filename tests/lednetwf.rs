@@ -497,6 +497,33 @@ async fn session_drives_lednetwf_0x33_with_notify_subscribe_and_no_speculative_w
     );
 
     let deadline = Instant::now() + Duration::from_secs(5);
+    // Unsupported live controls must fail before any write or sequence advance.
+    for (id, command) in [
+        Command::Brightness(Percent::try_from(50).unwrap()),
+        Command::Sensitivity(Percent::try_from(100).unwrap()),
+        Command::Microphone(true),
+        Command::Mode(Mode::Effect {
+            key: catalog::entries(Catalog::Melk)[0].key,
+            speed: None,
+        }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let receipt = session
+            .try_send(OperationId(100 + id as u64), command, deadline)
+            .unwrap();
+        assert!(matches!(
+            receipt.await.unwrap().outcome,
+            Outcome::Failed(lumalink::model::OperationError::Invalid(_))
+        ));
+    }
+    assert!(
+        !trace
+            .snapshot()
+            .iter()
+            .any(|r| matches!(r.action, Action::Write(..)))
+    );
     let rx_on = session
         .try_send(OperationId(1), Command::Power(true), deadline)
         .unwrap();
