@@ -16,8 +16,8 @@ Wybranie zakładki, zmiana motywu i otwarcie diagnostyki nie wysyłają ramek.
 | Ostatnie kolory | Do sześciu ostatnich kolorów wybranych do wysłania w bieżącym uruchomieniu. Kliknięcie próbki przywraca ją w edytorze. |
 | Jasność i zasilanie | Dostępne niezależnie od zakładki. Jasność urządzenia nie zmienia składowych RGB. |
 | Biel | W steruje osobnym kanałem bieli. CT ustawia względne udziały ciepłego i zimnego kanału, których suma wynosi 100%. |
-| Efekty | Filtruj po fragmencie nazwy lub grupy albo wpisz dziesiętny ID. Wybierz pozycję i kliknij **Uruchom**. Szybkość wysyła się osobno. |
-| Sceny sprzętowe | Osobna lista w zakładce efektów MELK. Wybór uruchamia funkcję kontrolera po kliknięciu **Uruchom**. |
+| Efekty | Filtruj po fragmencie nazwy lub grupy albo wpisz dziesiętny ID. Wybierz pozycję (albo przewiń listę kółkiem myszy) i kliknij **Uruchom**; przy włączonej opcji **Wysyłaj na żywo** zmiana pozycji wysyła efekt od razu. Szybkość wysyła się osobno. |
+| Sceny sprzętowe | Osobna lista w zakładce efektów MELK. Wybór uruchamia funkcję kontrolera po kliknięciu **Uruchom** lub od razu przy włączonej opcji **Wysyłaj na żywo**. |
 | Mikrofon | Włączenie i wyłączenie mikrofonu kontrolera, czułość i numer profilu EQ to osobne polecenia. Aplikacja nie używa mikrofonu komputera. |
 
 ### Dostępność według profilu

@@ -222,6 +222,133 @@ async fn bad_gatt_and_radio_loss_return_to_idle_without_writing() {
     }
 }
 
+fn check_wheel_and_live_effects() {
+    use lumalink::{
+        model::{Command, EffectKind, Mode},
+        protocol::fff0,
+    };
+    use slint::LogicalPosition;
+    use slint::platform::WindowEvent;
+    use std::{cell::Cell, rc::Rc};
+
+    let ui = MainWindow::new().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    panel::bind(&ui, move |r| tx.send(r).unwrap());
+    let theme_changes = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let tc = theme_changes.clone();
+    ui.on_change_theme(move |idx| tc.borrow_mut().push(idx));
+
+    panel::profile(&ui, fff0::profile("MELK-OA21 A1").as_ref());
+    ui.set_ready(true);
+    ui.set_tab(2);
+    ui.show().unwrap();
+
+    let step = Rc::new(Cell::new(0u8));
+    let state = step.clone();
+    let weak = ui.as_weak();
+    let tc = theme_changes.clone();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(80),
+        move || {
+            let ui = weak.unwrap();
+            match state.get() {
+                0 => {
+                    let size = ui.window().size();
+                    let scale = ui.window().scale_factor();
+                    let logical_w = size.width as f32 / scale;
+                    // Theme WheelComboBox sits at the right edge of the top bar.
+                    let theme_pos = LogicalPosition::new(logical_w - 100.0, 48.0);
+                    assert_eq!(ui.get_theme_index(), 0);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+                    assert_eq!(ui.get_theme_index(), 1);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+                    assert_eq!(ui.get_theme_index(), 2);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: 60.0,
+                    });
+                    assert_eq!(ui.get_theme_index(), 1);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: 60.0,
+                    });
+                    // Extra scroll-up at index 0 must clamp without firing selected again.
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: 60.0,
+                    });
+                    assert_eq!(ui.get_theme_index(), 0);
+                    assert_eq!(*tc.borrow(), vec![1, 2, 1, 0]);
+
+                    // Scroll the Catalogue WheelComboBox inside ScrollView with live_control on:
+                    // it should advance effect_index and send the effect without clicking Run.
+                    ui.set_live_control(true);
+                    assert_eq!(ui.get_effect_index(), 0);
+                    let catalogue_pos = LogicalPosition::new(200.0, 273.0);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: catalogue_pos,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+                    assert_eq!(ui.get_effect_index(), 1);
+                }
+                1 => {
+                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) =
+                        rx.try_recv().expect("live effect command should be sent")
+                    else {
+                        panic!("expected live Effect command");
+                    };
+                    assert_eq!(key.kind, EffectKind::Effect);
+                    assert!(rx.try_recv().is_err());
+
+                    // Built-in scenes also work live.
+                    ui.set_scenes(true);
+                    ui.invoke_filter();
+                    ui.set_effect_index(1);
+                    ui.invoke_live_adjust(crate::Adjustment::Effect, 0);
+                }
+                2 => {
+                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) = rx
+                        .try_recv()
+                        .expect("live built-in scene command should be sent")
+                    else {
+                        panic!("expected live HardwareScene command");
+                    };
+                    assert_eq!(key.kind, EffectKind::HardwareScene);
+                    assert!(rx.try_recv().is_err());
+
+                    // Turning live_control off suppresses live effect sends.
+                    ui.set_live_control(false);
+                    ui.set_effect_index(3);
+                    ui.invoke_live_adjust(crate::Adjustment::Effect, 0);
+                }
+                3 => {
+                    assert!(rx.try_recv().is_err());
+                    let _ = ui.hide();
+                    slint::quit_event_loop().unwrap();
+                }
+                _ => return,
+            }
+            state.set(state.get() + 1);
+        },
+    );
+    slint::run_event_loop().unwrap();
+    assert_eq!(step.get(), 4);
+}
+
 #[test]
 #[ignore = "requires a desktop or Xvfb"]
 fn slint_callbacks_drive_the_simulated_controller() {
@@ -232,6 +359,7 @@ fn slint_callbacks_drive_the_simulated_controller() {
         .select()
         .unwrap();
     panel::tests::check_callbacks();
+    check_wheel_and_live_effects();
     check_group_window();
     let ui = MainWindow::new().unwrap();
     let trace = Trace::new();

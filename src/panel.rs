@@ -331,15 +331,18 @@ pub fn bind(ui: &MainWindow, send: impl Fn(Request) + 'static) {
     let live_adj = schedule_live;
     ui.on_live_adjust(move |action, value| {
         let ui = weak.unwrap();
-        let Ok(p) = Percent::try_from(value) else {
-            return;
-        };
+        let pct = Percent::try_from(value).ok();
         let cmd = match action {
-            crate::Adjustment::White if ui.get_can_white() => Some(Command::Mode(Mode::White(p))),
-            crate::Adjustment::Ct if ui.get_can_ct() => {
-                Some(Command::Mode(Mode::Ct(WhiteMix { warm: p })))
+            crate::Adjustment::White if ui.get_can_white() => {
+                pct.map(|p| Command::Mode(Mode::White(p)))
             }
-            crate::Adjustment::Speed if ui.get_can_speed() => Some(Command::Speed(p)),
+            crate::Adjustment::Ct if ui.get_can_ct() => {
+                pct.map(|warm| Command::Mode(Mode::Ct(WhiteMix { warm })))
+            }
+            crate::Adjustment::Speed if ui.get_can_speed() => pct.map(Command::Speed),
+            crate::Adjustment::Effect => {
+                effect(&ui).map(|key| Command::Mode(Mode::Effect { key, speed: None }))
+            }
             _ => None,
         };
         if let Some(cmd) = cmd {
@@ -726,5 +729,16 @@ pub(crate) mod tests {
                 );
             }
         }
+        // Live effect adjustment must stay silent when live_control is off or not live.
+        profile(&ui, fff0::profile("MELK-OA21 A1").as_ref());
+        ui.set_effect_index(1);
+        ui.set_live_control(false);
+        ui.set_ready(true);
+        ui.invoke_live_adjust(Effect, 0);
+        assert!(rx.try_recv().is_err());
+        ui.set_live_control(true);
+        ui.set_ready(false);
+        ui.invoke_live_adjust(Effect, 0);
+        assert!(rx.try_recv().is_err());
     }
 }
