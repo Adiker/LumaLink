@@ -12,12 +12,12 @@ RGB and 20 SIMPLE catalogue entries. There is no separate brightness,
 speed, white, CT, microphone or hardware scene control. RGBW and RGBCW
 profiles expose white and, for RGBCW, CT. These are software capabilities.
 
-**Pending hardware check.** The separate 0.4.2 debug2 build uses a different
-power and RGB format for Mini RGB. The 0.4.3 candidate retains the original
-format. For each build record the product ID, visible response to on/off,
-red, green, blue and an effect, then repeat after reconnecting. Record
-GATT results separately. Remove addresses and personal names from logs.
-Do not infer compatibility with other variants from a single unit.
+**Hardware report.** A user reported that 0.4.2 debug2 resolved the issue on
+one Mini RGB controller. The 0.4.3 candidate uses the same compact power
+and RGB frames only for product ID `0x0033`. Effects and other products
+retain their original formats. To check the candidate, record the visible
+response to power, red, green, blue and an effect before and after reconnecting.
+Keep GATT results separate and remove addresses and personal names from logs.
 
 ## Polski
 
@@ -31,9 +31,10 @@ zasilanie, RGB i katalog 20 efektów SIMPLE. Brak osobnej regulacji jasności,
 szybkości, bieli, CT, mikrofonu i scen sprzętowych. Profile RGBW i RGBCW
 udostępniają biel, a RGBCW także CT. To możliwości oprogramowania.
 
-**Do sprawdzenia na sprzęcie.** Osobna kompilacja 0.4.2 debug2 zmienia
-format zasilania i RGB dla Mini RGB. Kandydat 0.4.3 zachowuje dotychczasowe
-ramki. Dla obu kompilacji odnotuj ID produktu, widoczną reakcję na włączenie,
-wyłączenie, czerwony, zielony, niebieski i efekt. Powtórz po połączeniu
-na nowo. Zapisz wyniki GATT oddzielnie. Usuń z logów adresy i nazwy własne.
-Wynik jednego egzemplarza nie potwierdza zgodności innych wariantów.
+**Wynik próby sprzętowej.** Użytkownik zgłosił, że 0.4.2 debug2 rozwiązał
+problem na jednym kontrolerze Mini RGB. Kandydat 0.4.3 stosuje te same
+krótkie ramki zasilania i RGB wyłącznie dla produktu `0x0033`. Format
+efektów i poleceń dla innych modeli pozostał bez zmian. W próbie kandydata
+sprawdź widoczną reakcję na zasilanie, czerwony, zielony, niebieski i efekt
+przed ponownym połączeniem i po nim. Zapisz wyniki GATT oddzielnie.
+Usuń z logów adresy i nazwy własne.

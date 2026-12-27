@@ -46,7 +46,7 @@ verifies the matching writable GATT characteristic before enabling controls.
 | Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` (except `LEDnetWF`) | 20 | — |
 | Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20 | — |
 
-**LEDnetWF is experimental.** The Mini RGB (`0x33`) still needs a physical debug2 test.
+**LEDnetWF is experimental.** One Mini RGB (`0x33`) user reported that debug2 resolved the issue. The candidate uses the same compact power and RGB commands.
 A successful GATT write does not confirm a visible change. See [limitations and test plan](docs/lednetwf.md).
 
 The table lists the app’s catalogues. [Hardware tests](docs/f6.md) cover one

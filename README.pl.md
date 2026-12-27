@@ -46,7 +46,7 @@ Bluetooth, a po połączeniu weryfikuje zgodną zapisywalną charakterystykę GA
 | Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` (poza `LEDnetWF`) | 20 | — |
 | Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20 | — |
 
-**LEDnetWF jest eksperymentalny.** Dla Mini RGB (`0x33`) czekamy na fizyczny test debug2.
+**LEDnetWF jest eksperymentalny.** Według zgłoszenia użytkownika debug2 rozwiązał problem na jednym Mini RGB (`0x33`). Kandydat używa tych samych krótkich ramek zasilania i RGB.
 Zapis GATT nie potwierdza zmiany światła. Sprawdź [ograniczenia i plan testu](docs/lednetwf.md).
 
 Tabela opisuje katalogi dostępne w aplikacji. [Testy sprzętowe](docs/f6.md)
