@@ -36,6 +36,14 @@ def sections(path):
     return sorted(path.read_bytes().split(b'\n===== '))
 
 
+def runtime_sources(inputs):
+    # Each fetch has one pinned digest and one or more mirror URLs.
+    entries = re.findall(r'^fetch ([\w.-]+\.tar\.\w+) ([a-f0-9]{64}) \\$', inputs, re.M)
+    check(len(entries) == len(set(name for name, _ in entries)) == 7,
+          'Incomplete or duplicate runtime source declarations')
+    return entries
+
+
 def verify(root, revision, work):
     for channel in ['source', 'aur', 'appimage', 'deb', 'nsis']:
         manifest(root/channel)
@@ -49,8 +57,7 @@ def verify(root, revision, work):
     sp.run(['cargo', 'metadata', '--format-version=1', '--frozen'], cwd=src,
            check=True, stdout=sp.DEVNULL)
     inputs = (src/'packaging/runtime-sources.sh').read_text()
-    sources = re.findall(r'^[ ]+(\S+\.tar\.\w+) ([a-f0-9]{64})$', inputs, re.M)
-    check(len(sources) == 7, 'Incomplete runtime source declarations')
+    sources = runtime_sources(inputs)
     for name, checksum in sources:
         check(digest(root/'appimage'/name) == checksum, name)
     for recipe in ['PKGBUILD', '.SRCINFO']:
