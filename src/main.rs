@@ -946,6 +946,7 @@ fn handle_ipc_request(
         IpcRequest::Effect {
             id,
             speed,
+            brightness,
             scene,
             target,
         } => {
@@ -985,7 +986,14 @@ fn handle_ipc_request(
                         id,
                     };
                     Ok(Look {
-                        mode: Some(Mode::Effect { key, speed: sp }),
+                        mode: Some(Mode::Effect {
+                            key,
+                            speed: sp,
+                            brightness: brightness
+                                .map(Percent::try_from)
+                                .transpose()
+                                .map_err(|e| format!("{e:?}"))?,
+                        }),
                         ..Default::default()
                     })
                 },

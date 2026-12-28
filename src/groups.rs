@@ -100,6 +100,14 @@ pub fn common<'a>(targets: impl IntoIterator<Item = &'a Target>) -> Capabilities
         caps.white &= other.white;
         caps.ct &= other.ct;
         caps.microphone &= other.microphone;
+        caps.candle &= other.candle;
+        caps.effect_brightness &= other.effect_brightness;
+        if caps.effects != other.effects
+            && [caps.effects, other.effects].contains(&Some(lumalink::model::Catalog::LednetWf))
+        {
+            caps.speed = None;
+            caps.microphone = false;
+        }
         caps.hardware_scenes &= other.hardware_scenes;
         if caps.effects != other.effects {
             caps.effects = None;
@@ -279,6 +287,7 @@ pub(crate) mod tests {
 
     pub fn effect(catalog: Catalog, kind: EffectKind) -> Command {
         Command::Mode(Mode::Effect {
+            brightness: None,
             key: EffectKey {
                 driver: Driver::Fff0,
                 catalog,
@@ -349,6 +358,22 @@ pub(crate) mod tests {
         members.push(members[0].clone());
         std::fs::write(&path, doc.to_string()).unwrap();
         assert!(Store::open(path).is_err());
+    }
+
+    #[test]
+    fn lednetwf_groups_only_offer_shared_effect_settings() {
+        let rows = roster(
+            &Config::default(),
+            &[
+                lamp("A", "LEDnetWF010008AABBCC"),
+                lamp("B", "LEDnetWF010033AABBCC"),
+                lamp("C", "LEDnetWF010035AABBCC"),
+                lamp("D", "MELK-X"),
+            ],
+        );
+        assert!(common(&rows[..2]).effect_brightness && !common(&rows[..2]).candle);
+        assert!(!common(&rows[..3]).effect_brightness && common(&rows[..3]).speed.is_some());
+        assert!(common(&rows).speed.is_none());
     }
 
     #[test]

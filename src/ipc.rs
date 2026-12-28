@@ -66,6 +66,8 @@ pub enum IpcRequest {
         id: u16,
         #[serde(default)]
         speed: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brightness: Option<u8>,
         #[serde(default)]
         scene: bool,
         target: IpcTarget,

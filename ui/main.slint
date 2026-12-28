@@ -39,6 +39,7 @@ component Dot inherits Rectangle {
 component WheelSlider inherits TouchArea {
     in property <string> description;
     in property <int> limit;
+    in property <int> minimum: 0;
     in property <int> wheel-step: 5;
     in property <float> level;
     callback edit(int);
@@ -47,7 +48,7 @@ component WheelSlider inherits TouchArea {
     scroll-event(event) => {
         if !root.enabled || event.delta-y == 0px { return reject; }
         let current = round(root.level);
-        let next = clamp(current + (event.delta-y > 0px ? root.wheel-step : -root.wheel-step), 0, root.limit);
+        let next = clamp(current + (event.delta-y > 0px ? root.wheel-step : -root.wheel-step), root.minimum, root.limit);
         if next != current {
             knob.value = next;
             root.edit(next);
@@ -58,7 +59,7 @@ component WheelSlider inherits TouchArea {
         width: 100%; height: 100%;
         accessible-label: root.description;
         enabled: root.enabled;
-        maximum: root.limit; step: 1;
+        minimum: root.minimum; maximum: root.limit; step: 1;
         value: root.level;
         changed(v) => { if round(v) != round(root.level) { root.edit(round(v)); } }
     }
@@ -70,6 +71,7 @@ component Channel inherits HorizontalLayout {
     in property <bool> active;
     in property <string> description: root.label;
     in property <int> limit: 255;
+    in property <int> minimum: 0;
     in property <int> wheel-step: 5;
     in property <float> level;
     callback edit(int);
@@ -82,7 +84,7 @@ component Channel inherits HorizontalLayout {
         description: root.description;
         limit: root.limit;
         level: root.level;
-        wheel-step: root.wheel-step;
+        minimum: root.minimum; wheel-step: root.wheel-step;
         edit(v) => { root.edit(v); }
     }
     RowText {
@@ -284,7 +286,10 @@ export component MainWindow inherits Window {
     in-out property <float> light: 50;
     private property <float> white-level: 50;
     private property <float> warm: 50;
-    private property <float> speed: 50;
+    in-out property <float> speed: 50;
+    in property <bool> can-effect-brightness;
+    in property <bool> can-candle;
+    in-out property <float> effect-light: 100;
     private property <float> sensitivity: 50;
     private property <float> eq: 0;
     callback select-profile(int);
@@ -852,10 +857,15 @@ export component MainWindow inherits Window {
                                     Button { text: @tr("Run"); enabled: root.live && root.effects.length > 0; clicked => {root.adjust(Adjustment.effect,0);} }
                                 }
                                 if root.scenes: Text { text: @tr("Factory scenes stored on the controller. Experimental support."); color: Palette.foreground; wrap: word-wrap; }
+                                if root.can-effect-brightness: HorizontalLayout {
+                                    spacing: 10px;
+                                    Channel { label: "☀"; tint: #edb230; description: @tr("Brightness"); level: root.effect-light; minimum: 1; limit: 100; active: root.live && root.effects.length > 0; edit(v) => {root.effect-light = v; root.live-adjust(Adjustment.effect, 0);} }
+                                    Button { text: @tr("Send brightness"); enabled: root.live && root.effects.length > 0; clicked => {root.adjust(Adjustment.effect,0);} }
+                                }
                                 if root.can-speed && !root.scenes: HorizontalLayout {
                                     spacing: 10px;
-                                    Channel { label: "↠"; tint: #ba8bff; level: root.speed; edit(v) => {root.speed = v; root.live-adjust(Adjustment.speed, v);} active: root.live; limit: 100; description: @tr("Speed"); }
-                                    Button { text: @tr("Send speed"); enabled: root.live; clicked => {root.adjust(Adjustment.speed,round(root.speed));} }
+                                    Channel { label: "↠"; tint: #ba8bff; level: root.speed; edit(v) => {root.speed = v; root.live-adjust(Adjustment.speed, v);} active: root.live && (root.family != "LEDnetWF" || root.effects.length > 0); limit: 100; description: @tr("Speed"); }
+                                    Button { text: @tr("Send speed"); enabled: root.live && (root.family != "LEDnetWF" || root.effects.length > 0); clicked => {root.adjust(Adjustment.speed,round(root.speed));} }
                                 }
                             }
                             if root.tab == 3: VerticalLayout {
@@ -863,15 +873,15 @@ export component MainWindow inherits Window {
                                 Text { text: @tr("Controller microphone · experimental support. The app does not record audio."); color: Palette.foreground; wrap: word-wrap; }
                                 HorizontalLayout {
                                     spacing: 10px;
-                                    Button { text: @tr("Enable microphone"); enabled: root.live; clicked => {root.adjust(Adjustment.mic,1);} }
+                                    Button { text: @tr("Enable microphone"); enabled: root.live; clicked => {if root.family == "LEDnetWF" {root.adjust(Adjustment.sensitivity, max(1, round(root.sensitivity)));} else {root.adjust(Adjustment.mic,1);}} }
                                     Button { text: @tr("Disable microphone"); enabled: root.live; clicked => {root.adjust(Adjustment.mic,0);} }
                                 }
                                 HorizontalLayout {
                                     spacing: 10px;
-                                    Channel { label: "%"; description: @tr("Microphone sensitivity"); tint: #00b3ac; level: root.sensitivity; edit(v) => {root.sensitivity = v; root.live-adjust(Adjustment.sensitivity, v);} active: root.live; limit: 100; }
-                                    Button { text: @tr("Send sensitivity"); enabled: root.live; clicked => {root.adjust(Adjustment.sensitivity,round(root.sensitivity));} }
+                                    Channel { label: "%"; description: @tr("Microphone sensitivity"); tint: #00b3ac; level: max(self.minimum, root.sensitivity); minimum: root.family == "LEDnetWF" ? 1 : 0; edit(v) => {root.sensitivity = v; if root.family != "LEDnetWF" {root.live-adjust(Adjustment.sensitivity, v);}} active: root.live; limit: 100; }
+                                    if root.family != "LEDnetWF": Button { text: @tr("Send sensitivity"); enabled: root.live; clicked => {root.adjust(Adjustment.sensitivity,round(root.sensitivity));} }
                                 }
-                                if root.family != "": HorizontalLayout {
+                                if root.family != "" && root.family != "LEDnetWF": HorizontalLayout {
                                     spacing: 10px;
                                     Channel { label: "EQ"; tint: #ba8bff; level: root.eq; wheel-step: 1; edit(v) => {root.eq = v; root.live-adjust(Adjustment.eq, v);} active: root.live; }
                                     Button { text: @tr("Send EQ mode"); enabled: root.live; clicked => {root.adjust(Adjustment.eq,round(root.eq));} }

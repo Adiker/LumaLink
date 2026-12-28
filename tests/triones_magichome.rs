@@ -172,6 +172,7 @@ fn encodes_triones_and_magichome_frames_and_rejects_unsupported() {
                 .encode(
                     Output::Main,
                     Command::Mode(Mode::Effect {
+                        brightness: None,
                         key: entry.key,
                         speed: None,
                     }),
@@ -203,6 +204,7 @@ fn encodes_triones_and_magichome_frames_and_rejects_unsupported() {
             enc.encode(
                 Output::Main,
                 Command::Mode(Mode::Effect {
+                    brightness: None,
                     key: EffectKey {
                         driver: Driver::Fff0,
                         catalog: Catalog::Melk,

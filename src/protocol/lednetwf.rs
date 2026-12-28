@@ -71,12 +71,12 @@ fn spec_for_name(name: &str) -> Option<Spec> {
     }
     let spec = match parse_product_id(name) {
         // RGB-only SIMPLE controllers using 0x38 effects (0x33 = Ctrl_Mini_RGB, 0x3C = Ctrl_Mini_RGB_Mic)
-        Some(0x0033 | 0x003C) => Spec {
+        Some(0x0008 | 0x0033 | 0x003C | 0x005B) => Spec {
             layout: ChannelLayout::Rgb,
             uses_0x38_effects: true,
         },
-        // RGB-only SIMPLE controller using 0x61 effects (0x08 = Ctrl_Mini_RGB_Mic)
-        Some(0x0008) => Spec {
+        // Christmas and spray lights using 0x61 effects
+        Some(0x0010 | 0x001A | 0x001B) => Spec {
             layout: ChannelLayout::Rgb,
             uses_0x38_effects: false,
         },
@@ -91,7 +91,7 @@ fn spec_for_name(name: &str) -> Option<Spec> {
             uses_0x38_effects: false,
         },
         // RGBCW SIMPLE controllers and bulbs using 0x61 effects
-        Some(0x0007 | 0x000E | 0x001E | 0x0025 | 0x0035 | 0x003B) => Spec {
+        Some(0x0007 | 0x000E | 0x001E | 0x0025 | 0x0029 | 0x0035 | 0x003B) => Spec {
             layout: ChannelLayout::Rgbcw,
             uses_0x38_effects: false,
         },
@@ -111,17 +111,21 @@ pub fn profile(name: &str) -> Option<Profile> {
         ChannelLayout::Rgbw => ("lednetwf_rgbw", true, false),
         ChannelLayout::Rgbcw => ("lednetwf_rgbcw", true, true),
     };
+    let product = parse_product_id(name);
+    let candle = matches!(product, Some(0x08 | 0x3C | 0x54 | 0x5B));
     let caps = Capabilities {
+        candle,
+        effect_brightness: candle || product == Some(0x33),
         power: true,
-        brightness: None,
+        brightness: matches!(product, Some(0x08 | 0x3C)).then_some(Percent::ZERO..=Percent::FULL),
         rgb: true,
         white,
         ct,
         effects: Some(Catalog::LednetWf),
         hardware_scenes: false,
         custom_sequence: false,
-        microphone: false,
-        speed: None,
+        microphone: matches!(product, Some(0x08 | 0x3C | 0x48)),
+        speed: Some(Percent::ZERO..=Percent::FULL),
     };
     Some(Profile {
         key: ProfileKey {
@@ -148,6 +152,19 @@ pub fn identify(candidate: &Candidate) -> Result<Match<'_>, NameError> {
             continue;
         };
         if let Some(previous) = &found {
+            match (parse_product_id(previous.name), parse_product_id(name)) {
+                (None, Some(_)) => {
+                    found = Some(Match {
+                        name,
+                        source,
+                        profile: p,
+                    });
+                    continue;
+                }
+                (Some(_), None) => continue,
+                (Some(a), Some(b)) if a != b => return Err(NameError::Conflict),
+                _ => {}
+            }
             if previous.profile != p {
                 return Err(NameError::Conflict);
             }
@@ -214,7 +231,7 @@ fn percent_to_u8(pct: Percent) -> u8 {
 /// LEDnetWF SIMPLE effect speed byte is inverted: 1 (fastest) ..= 31 (slowest).
 fn speed_byte(speed: Option<Percent>) -> u8 {
     let pct = speed.map_or(50, Percent::value);
-    (31 - ((u16::from(pct) * 30 + 50) / 100)) as u8
+    (1 + 30 * u16::from(100 - pct) / 100) as u8
 }
 
 /// Wrap a raw command payload (already including its trailing checksum) in the
@@ -239,6 +256,7 @@ pub struct Encoder {
     profile: Profile,
     uses_0x38_effects: bool,
     compact_rgb_mini: bool,
+    compact_power: bool,
     seq: AtomicU8,
 }
 
@@ -249,6 +267,7 @@ impl Encoder {
         Some(Self {
             profile,
             uses_0x38_effects: spec.uses_0x38_effects,
+            compact_power: matches!(parse_product_id(name), Some(0x33 | 0x44 | 0x54)),
             compact_rgb_mini: parse_product_id(name) == Some(0x0033),
             seq: AtomicU8::new(0),
         })
@@ -267,7 +286,7 @@ impl Encoder {
         let frame = match command {
             // Ctrl_Mini_RGB (0x0033) accepts effects on firmware that ignores
             // extended RGB. Use its short colour_data and switch_led templates.
-            Command::Power(on) if self.compact_rgb_mini => {
+            Command::Power(on) if self.compact_power => {
                 let mut raw = [0x71, if on { 0x23 } else { 0x24 }, 0x0F, 0];
                 raw[3] = checksum(&raw[..3]);
                 wrap_frame(&raw, self.next_seq())
@@ -333,25 +352,58 @@ impl Encoder {
                 raw[8] = checksum(&raw[..8]);
                 wrap_frame(&raw, self.next_seq())
             }
-            Command::Mode(Mode::Effect { key, speed }) => {
+            Command::Mode(Mode::Effect {
+                key,
+                speed,
+                brightness,
+            }) => {
                 if key.driver != Driver::LednetWf
                     || key.kind != EffectKind::Effect
                     || catalog::find(key).is_none()
                 {
                     return Err(ModelError::IncompatibleEffect(key));
                 }
+                let level = brightness.unwrap_or(Percent::FULL).value();
+                if (101..=103).contains(&key.id) {
+                    // Local candle presets: warm amber, low to high flicker amplitude.
+                    let mut raw = [
+                        0x39,
+                        0xD1,
+                        255,
+                        96,
+                        12,
+                        speed_byte(speed),
+                        level,
+                        (key.id - 100) as u8,
+                        0,
+                    ];
+                    raw[8] = checksum(&raw[..8]);
+                    return Ok(vec![wrap_frame(&raw, self.next_seq())]);
+                }
                 let mut raw = if self.uses_0x38_effects {
-                    [0x38, key.id as u8, speed_byte(speed), 0x64, 0x00]
+                    [0x38, key.id as u8, speed_byte(speed), level, 0x00]
                 } else {
                     [0x61, key.id as u8, speed_byte(speed), 0x0F, 0x00]
                 };
                 raw[4] = checksum(&raw[..4]);
                 wrap_frame(&raw, self.next_seq())
             }
-            Command::Brightness(_) => return Err(ModelError::Unsupported(Parameter::Brightness)),
+            Command::Brightness(p) => {
+                let mut raw = [0x3B, 1, 0, 0, p.value(), 0, p.value(), 0, 0, 0, 0, 0, 0];
+                raw[12] = checksum(&raw[..12]);
+                wrap_frame(&raw, self.next_seq())
+            }
             Command::Speed(_) => return Err(ModelError::Unsupported(Parameter::Speed)),
-            Command::Microphone(_) => return Err(ModelError::Unsupported(Parameter::Microphone)),
-            Command::Sensitivity(_) => return Err(ModelError::Unsupported(Parameter::Sensitivity)),
+            Command::Microphone(_) | Command::Sensitivity(_) => {
+                let (on, gain) = match command {
+                    Command::Microphone(on) => (on, 50),
+                    Command::Sensitivity(p) => (true, p.value()),
+                    _ => unreachable!(),
+                };
+                let mut raw = [0x73, u8::from(on), gain, 0x0F, 0];
+                raw[4] = checksum(&raw[..4]);
+                wrap_frame(&raw, self.next_seq())
+            }
         };
         Ok(vec![frame])
     }

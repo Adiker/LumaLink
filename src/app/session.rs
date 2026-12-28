@@ -543,13 +543,21 @@ impl<L: Link> Worker<L> {
                 .encode(Output::Main, cmd)
                 .map_err(OperationError::Invalid)?;
             if let Command::Mode(Mode::Effect {
+                brightness: None,
                 key,
                 speed: Some(speed),
             }) = cmd
                 && encoded.len() == 2
             {
                 frames.push((Command::Speed(speed), encoded[0]));
-                frames.push((Command::Mode(Mode::Effect { key, speed: None }), encoded[1]));
+                frames.push((
+                    Command::Mode(Mode::Effect {
+                        key,
+                        speed: None,
+                        brightness: None,
+                    }),
+                    encoded[1],
+                ));
             } else {
                 for frame in encoded {
                     frames.push((cmd, frame));

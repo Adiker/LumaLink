@@ -44,9 +44,9 @@ Bluetooth, a po połączeniu weryfikuje zgodną zapisywalną charakterystykę GA
 | Lotus | FFF0 / FFF3 | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
 | Triones / HappyLighting | FFD5 / FFD9 | `Triones-`, `Triones+`, `QHM-`, `LEDBlue-` | 20 | — |
 | Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` (poza `LEDnetWF`) | 20 | — |
-| Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20 | — |
+| Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20–23 | — |
 
-**LEDnetWF jest eksperymentalny.** Według zgłoszenia użytkownika debug2 rozwiązał problem na jednym Mini RGB (`0x33`). Kandydat używa tych samych krótkich ramek zasilania i RGB.
+**LEDnetWF jest eksperymentalny.** Użytkownik potwierdził działanie nowych regulatorów efektów na Mini RGB (`0x33`). Pozostałe modele wymagają prób sprzętowych.
 Zapis GATT nie potwierdza zmiany światła. Sprawdź [ograniczenia i plan testu](docs/lednetwf.md).
 
 Tabela opisuje katalogi dostępne w aplikacji. [Testy sprzętowe](docs/f6.md)

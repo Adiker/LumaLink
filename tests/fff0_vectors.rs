@@ -375,7 +375,11 @@ fn domain_catalog_matches_every_entry_in_order_and_in_full() {
             assert!(!entry.name.is_empty());
             assert_eq!(entry.group, step.call[1]["group"].as_str());
             assert_eq!(catalog::find(key), Some(entry));
-            let command = Command::Mode(Mode::Effect { key, speed: None });
+            let command = Command::Mode(Mode::Effect {
+                key,
+                speed: None,
+                brightness: None,
+            });
             let frames = encoder.encode(Target::Main, command).unwrap();
             assert_eq!(frames.len(), 1);
             assert_eq!(

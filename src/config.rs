@@ -505,7 +505,7 @@ fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 
 fn decode(bytes: &[u8]) -> io::Result<(Config, bool)> {
-    let (config, migrate) = match serde_json::from_slice::<Header>(bytes)?.version {
+    let (mut config, migrate) = match serde_json::from_slice::<Header>(bytes)?.version {
         4 | VERSION => {
             let doc = serde_json::from_slice::<Document>(bytes)?;
             (doc.config, doc.version != VERSION)
@@ -551,6 +551,17 @@ fn decode(bytes: &[u8]) -> io::Result<(Config, bool)> {
             )));
         }
     };
+    // MirrorLight used the generic RGB fallback before its RGBCW profile was added.
+    for device in &mut config.devices {
+        if let (Some(key), Some(name)) = (&mut device.profile_hint, device.last_ble_name.as_deref())
+            && key.driver == lumalink::model::Driver::LednetWf
+            && key.variant == "lednetwf_rgb"
+            && protocol::lednetwf::parse_product_id(name) == Some(0x29)
+            && let Some(profile) = protocol::lednetwf::profile(name)
+        {
+            *key = profile.key;
+        }
+    }
     config.validate()?;
     Ok((config, migrate))
 }
@@ -694,6 +705,20 @@ mod tests {
         data.remember(&lamp("second"), "Biurko", None).unwrap();
         data.settings.theme = Theme::Dark;
         data
+    }
+
+    #[test]
+    fn mirror_light_upgrades_only_its_old_rgb_hint() {
+        let mut cfg = Config::default();
+        let mut light = lamp("mirror");
+        light.local_name = Some("LEDnetWF010029AABBCC".into());
+        light.system_name = None;
+        cfg.remember(&light, "Mirror", None).unwrap();
+        let json = cfg
+            .export_json(false)
+            .unwrap()
+            .replace("lednetwf_rgbcw", "lednetwf_rgb");
+        assert_eq!(Config::import_json(json.as_bytes()).unwrap(), cfg);
     }
 
     #[test]

@@ -166,6 +166,12 @@ const LEDNETWF: &[Entry] = &[
     lednetwf(0x38, "Seven-Color Jumping Change"),
 ];
 
+pub const CANDLES: &[Entry] = &[
+    lednetwf(101, "Amber Candle · Low"),
+    lednetwf(102, "Amber Candle · Medium"),
+    lednetwf(103, "Amber Candle · High"),
+];
+
 include!("catalog_data.rs");
 
 pub fn entries(catalog: Catalog) -> &'static [Entry] {
@@ -179,5 +185,8 @@ pub fn entries(catalog: Catalog) -> &'static [Entry] {
 }
 
 pub fn find(key: EffectKey) -> Option<&'static Entry> {
-    entries(key.catalog).iter().find(|e| e.key == key)
+    entries(key.catalog)
+        .iter()
+        .chain(CANDLES)
+        .find(|e| e.key == key)
 }

@@ -57,20 +57,29 @@ fn describe_command(cmd: Command) -> String {
         Command::Mode(Mode::Rgb(c)) => hex(c),
         Command::Mode(Mode::White(w)) => tr_format!("biel {}%", "white {}%", w.value()),
         Command::Mode(Mode::Ct(m)) => tr_format!("ciepła {}%", "warm {}%", m.warm.value()),
-        Command::Mode(Mode::Effect { key, speed }) => {
+        Command::Mode(Mode::Effect {
+            key,
+            speed,
+            brightness,
+        }) => {
             let kind = match key.kind {
                 EffectKind::Effect => crate::i18n::text("efekt", "effect"),
                 EffectKind::Sound => "EQ",
                 EffectKind::HardwareScene => crate::i18n::text("scena sprzętowa", "built-in scene"),
             };
             format!(
-                "{:?} {kind} #{}{}",
+                "{:?} {kind} #{}{}{}",
                 key.catalog,
                 key.id,
                 speed.map_or_else(String::new, |s| tr_format!(
                     " · szybkość {}%",
                     " · speed {}%",
                     s.value()
+                )),
+                brightness.map_or_else(String::new, |b| tr_format!(
+                    " · jasność {}%",
+                    " · brightness {}%",
+                    b.value()
                 ))
             )
         }
@@ -105,12 +114,18 @@ fn report_detail(progress: scenes::Progress) -> String {
     let mut steps = Vec::new();
     for cmd in progress.look.commands() {
         if let Command::Mode(Mode::Effect {
+            brightness: None,
             key,
             speed: Some(speed),
         }) = cmd
+            && key.driver == Driver::Fff0
         {
             steps.push(Command::Speed(speed));
-            steps.push(Command::Mode(Mode::Effect { key, speed: None }));
+            steps.push(Command::Mode(Mode::Effect {
+                key,
+                speed: None,
+                brightness: None,
+            }));
         } else {
             steps.push(cmd);
         }
@@ -227,6 +242,11 @@ fn read(ui: &MainWindow, target: &groups::Target, data: &Config) -> io::Result<L
             };
             let speed = ui.get_local_speed();
             Some(Mode::Effect {
+                brightness: if driver == Driver::LednetWf {
+                    look.brightness.take()
+                } else {
+                    None
+                },
                 key,
                 speed: if speed.trim().is_empty() {
                     None
@@ -316,7 +336,14 @@ impl Editor {
             Some(Mode::Rgb(c)) => (1, hex(c)),
             Some(Mode::White(v)) => (2, v.value().to_string()),
             Some(Mode::Ct(m)) => (3, m.warm.value().to_string()),
-            Some(Mode::Effect { key, speed }) => {
+            Some(Mode::Effect {
+                key,
+                speed,
+                brightness,
+            }) => {
+                if let Some(b) = brightness {
+                    ui.set_local_brightness(b.value().to_string().into());
+                }
                 ui.set_local_speed(
                     speed
                         .map_or_else(String::new, |v| v.value().to_string())
@@ -349,7 +376,11 @@ impl Editor {
                     None => protocol::profile(name),
                 }
             })
-            .and_then(|p| p.outputs.get(&Output::Main).and_then(|c| c.effects));
+            .and_then(|p| {
+                p.outputs
+                    .get(&Output::Main)
+                    .and_then(|c| c.effects.map(|family| (family, c.candle)))
+            });
         let scenes = match mode {
             4 => false,
             5 => true,
@@ -360,13 +391,13 @@ impl Editor {
                 return;
             }
         };
-        let Some(family) = catalog else {
+        let Some((family, candle)) = catalog else {
             self.scene_catalog.clear();
             ui.set_scene_effects(ModelRc::default());
             ui.set_scene_effect_index(-1);
             return;
         };
-        let (model, list) = crate::panel::catalog_model(family, scenes, "");
+        let (model, list) = crate::panel::catalog_model(family, scenes, "", candle);
         let current_id = ui.get_local_value().trim().parse::<u16>().ok();
         let idx = current_id
             .and_then(|id| list.iter().position(|e| e.key.id == id))

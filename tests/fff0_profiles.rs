@@ -156,6 +156,7 @@ fn catalogs_scenes_and_microphone_follow_the_variant() {
             id: 5,
         };
         let cmd = Command::Mode(Mode::Effect {
+            brightness: None,
             key: scene,
             speed: None,
         });

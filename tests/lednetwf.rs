@@ -294,6 +294,7 @@ fn encodes_lednetwf_0x33_frames_and_rejects_unsupported() {
             .encode(
                 Output::Main,
                 Command::Mode(Mode::Effect {
+                    brightness: None,
                     key: entry.key,
                     speed: None, // default 50% -> inverted speed 16 (0x10)
                 }),
@@ -312,16 +313,6 @@ fn encodes_lednetwf_0x33_frames_and_rejects_unsupported() {
     }
 
     // Unsupported commands on 0x33 (RGB-only, no standalone speed/brightness) must be rejected cleanly.
-    assert!(
-        enc.encode(
-            Output::Main,
-            Command::Mode(Mode::Effect {
-                key: entries[0].key,
-                speed: Some(Percent::FULL),
-            }),
-        )
-        .is_err()
-    );
     assert!(
         enc.encode(Output::Main, Command::Mode(Mode::White(Percent::FULL)))
             .is_err()
@@ -354,6 +345,7 @@ fn encodes_lednetwf_0x33_frames_and_rejects_unsupported() {
         enc.encode(
             Output::Main,
             Command::Mode(Mode::Effect {
+                brightness: None,
                 key: EffectKey {
                     driver: Driver::MagicHome,
                     catalog: Catalog::MagicHome,
@@ -410,6 +402,7 @@ fn encodes_lednetwf_rgbcw_white_ct_and_0x61_effects() {
         .encode(
             Output::Main,
             Command::Mode(Mode::Effect {
+                brightness: None,
                 key: catalog::entries(Catalog::LednetWf)[0].key,
                 speed: None,
             }),
@@ -491,6 +484,7 @@ async fn session_drives_lednetwf_0x33_with_notify_subscribe_and_no_speculative_w
         Command::Sensitivity(Percent::try_from(100).unwrap()),
         Command::Microphone(true),
         Command::Mode(Mode::Effect {
+            brightness: None,
             key: catalog::entries(Catalog::Melk)[0].key,
             speed: None,
         }),
@@ -530,6 +524,7 @@ async fn session_drives_lednetwf_0x33_with_notify_subscribe_and_no_speculative_w
         .try_send(
             OperationId(3),
             Command::Mode(Mode::Effect {
+                brightness: None,
                 key: catalog::entries(Catalog::LednetWf)[0].key,
                 speed: None,
             }),
@@ -613,4 +608,111 @@ fn compact_frames_are_specific_to_product_0033() {
             &[0x3B, 0x23, 0, 0, 0, 0, 0, 0, 0, 0x32, 0, 0, 0x90],
         );
     }
+}
+
+#[test]
+fn effect_parameters_are_encoded_together_and_rejected_before_sequence_advance() {
+    for (product, opcode) in [
+        (0x33, 0x38),
+        (0x08, 0x38),
+        (0x3c, 0x38),
+        (0x54, 0x38),
+        (0x5b, 0x38),
+        (0x35, 0x61),
+        (0x06, 0x61),
+        (0x10, 0x61),
+        (0x1a, 0x61),
+        (0x1b, 0x61),
+        (0x29, 0x61),
+    ] {
+        let name = format!("LEDnetWF01{product:04X}AABBCC");
+        let enc = lednetwf::Encoder::new(&name).unwrap();
+        let effect = |speed, brightness| {
+            Command::Mode(Mode::Effect {
+                key: catalog::entries(Catalog::LednetWf)[1].key,
+                speed: Some(speed),
+                brightness,
+            })
+        };
+        let level = Percent::try_from(43).unwrap();
+        assert!(
+            enc.encode(Output::Main, effect(Percent::FULL, Some(Percent::ZERO)))
+                .is_err()
+        );
+        if opcode == 0x61 {
+            assert!(
+                enc.encode(Output::Main, effect(Percent::FULL, Some(level)))
+                    .is_err()
+            );
+        }
+        for (seq, (pct, byte)) in [(0, 31), (50, 16), (80, 7), (100, 1)]
+            .into_iter()
+            .enumerate()
+        {
+            let frames = enc
+                .encode(
+                    Output::Main,
+                    effect(
+                        Percent::try_from(pct).unwrap(),
+                        (opcode == 0x38).then_some(level),
+                    ),
+                )
+                .unwrap();
+            let value = if opcode == 0x38 { 43 } else { 15 };
+            assert_eq!(frames.len(), 1);
+            verify_transport_frame(
+                frames[0].as_slice(),
+                seq as u8,
+                &[opcode, 0x26, byte, value, opcode + 0x26 + byte + value],
+            );
+        }
+    }
+}
+
+#[test]
+fn full_name_and_model_specific_controls() {
+    let c = candidate(Some("LEDnetWF"), Some("LEDnetWF010008AABBCC"));
+    let matched = protocol::identify(&c).unwrap();
+    assert_eq!(matched.name, c.system_name.as_deref().unwrap());
+    let enc = matched.encoder().unwrap();
+    for (seq, (cmd, raw)) in [
+        (
+            Command::Sensitivity(Percent::try_from(33).unwrap()),
+            vec![0x73, 1, 33, 15, 0xa4],
+        ),
+        (Command::Microphone(false), vec![0x73, 0, 50, 15, 0xb4]),
+        (
+            Command::Brightness(Percent::FULL),
+            vec![0x3b, 1, 0, 0, 100, 0, 100, 0, 0, 0, 0, 0, 4],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        verify_transport_frame(
+            enc.encode(Output::Main, cmd).unwrap()[0].as_slice(),
+            seq as u8,
+            &raw,
+        );
+    }
+    let mini = lednetwf::Encoder::new("LEDnetWF010033AABBCC").unwrap();
+    for (i, entry) in catalog::CANDLES.iter().enumerate() {
+        let cmd = Command::Mode(Mode::Effect {
+            key: entry.key,
+            speed: Some(Percent::FULL),
+            brightness: None,
+        });
+        assert!(mini.encode(Output::Main, cmd).is_err());
+        let frames = enc.encode(Output::Main, cmd).unwrap();
+        let extent = i as u8 + 1;
+        verify_transport_frame(
+            frames[0].as_slice(),
+            3 + i as u8,
+            &[0x39, 0xd1, 255, 96, 12, 1, 100, extent, 0xda + extent],
+        );
+    }
+    assert!(
+        enc.encode(Output::Main, Command::Sensitivity(Percent::ZERO))
+            .is_err()
+    );
 }

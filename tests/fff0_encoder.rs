@@ -13,7 +13,11 @@ fn key(catalog: Catalog, kind: EffectKind, id: u16) -> EffectKey {
 }
 
 fn effect(key: EffectKey) -> Command {
-    Command::Mode(Mode::Effect { key, speed: None })
+    Command::Mode(Mode::Effect {
+        key,
+        speed: None,
+        brightness: None,
+    })
 }
 
 fn single(encoder: &Encoder, command: Command) -> Frame {
@@ -187,6 +191,7 @@ fn speed_precedes_mode_and_invalid_ids_return_no_partial_plan() {
     let enc = Encoder::new("MELK-OC").unwrap();
     let cmd = |key| {
         Command::Mode(Mode::Effect {
+            brightness: None,
             key,
             speed: Some(Percent::FULL),
         })

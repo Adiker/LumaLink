@@ -165,6 +165,7 @@ fn changing_mode_replaces_previous_parameters_but_preserves_brightness() {
         Mode::White(percent(70)),
         Mode::Ct(WhiteMix { warm: percent(30) }),
         Mode::Effect {
+            brightness: None,
             key: key(),
             speed: Some(percent(45)),
         },
@@ -188,6 +189,7 @@ fn profile_limits_apply_to_commands_and_scene_values() {
     for n in 0..=100 {
         let value = percent(n);
         let mode = Mode::Effect {
+            brightness: None,
             key: key(),
             speed: Some(value),
         };
@@ -256,7 +258,11 @@ fn numeric_effect_id_alone_does_not_identify_a_mode() {
     let check = |key| {
         p.validate_command(
             Output::Main,
-            Command::Mode(Mode::Effect { key, speed: None }),
+            Command::Mode(Mode::Effect {
+                key,
+                speed: None,
+                brightness: None,
+            }),
         )
     };
     assert_eq!(check(key()), Ok(()));

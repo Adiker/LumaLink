@@ -347,7 +347,7 @@ fn check_wheel_and_live_effects() {
                     assert_eq!(ui.get_effect_index(), 1);
                 }
                 1 => {
-                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) =
+                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None, brightness: None })) =
                         reply.unwrap()
                     else {
                         panic!("expected live Effect command");
@@ -362,7 +362,7 @@ fn check_wheel_and_live_effects() {
                     ui.invoke_live_adjust(crate::Adjustment::Effect, 0);
                 }
                 2 => {
-                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) = reply.unwrap()
+                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None, brightness: None })) = reply.unwrap()
                     else {
                         panic!("expected live HardwareScene command");
                     };

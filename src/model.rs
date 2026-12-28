@@ -224,6 +224,8 @@ pub enum Mode {
     Effect {
         key: EffectKey,
         speed: Option<Percent>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brightness: Option<Percent>,
     },
 }
 
@@ -260,6 +262,8 @@ pub struct Capabilities {
     pub hardware_scenes: bool,
     pub custom_sequence: bool,
     pub microphone: bool,
+    pub candle: bool,
+    pub effect_brightness: bool,
     pub speed: Option<RangeInclusive<Percent>>,
 }
 
@@ -339,19 +343,43 @@ impl Profile {
             Command::Brightness(value) => {
                 check_range(Parameter::Brightness, value, caps.brightness.as_ref())
             }
+            Command::Speed(_) if self.key.driver == Driver::LednetWf => {
+                Err(Unsupported(Parameter::Speed))
+            }
             Command::Speed(value) => check_range(Parameter::Speed, value, caps.speed.as_ref()),
             Command::Microphone(_) if !caps.microphone => Err(Unsupported(Parameter::Microphone)),
+            Command::Sensitivity(Percent::ZERO)
+                if caps.microphone && self.key.driver == Driver::LednetWf =>
+            {
+                Err(ModelError::OutsideProfile(Parameter::Sensitivity))
+            }
             Command::Sensitivity(_) if !caps.microphone => Err(Unsupported(Parameter::Sensitivity)),
             Command::Mode(Mode::Rgb(_)) if !caps.rgb => Err(Unsupported(Parameter::Rgb)),
             Command::Mode(Mode::White(_)) if !caps.white => Err(Unsupported(Parameter::White)),
             Command::Mode(Mode::Ct(_)) if !caps.ct => Err(Unsupported(Parameter::Ct)),
-            Command::Mode(Mode::Effect { key, speed }) => {
+            Command::Mode(Mode::Effect {
+                key,
+                speed,
+                brightness,
+            }) => {
                 if key.driver != self.key.driver
                     || caps.effects != Some(key.catalog)
                     || (key.kind == EffectKind::HardwareScene && !caps.hardware_scenes)
-                    || (key.kind == EffectKind::Sound && !caps.microphone)
+                    || (key.kind == EffectKind::Sound
+                        && (!caps.microphone || key.driver == Driver::LednetWf))
+                    || (key.catalog == Catalog::LednetWf
+                        && (101..=103).contains(&key.id)
+                        && !caps.candle)
                 {
                     return Err(ModelError::IncompatibleEffect(key));
+                }
+                if let Some(level) = brightness {
+                    if !caps.effect_brightness {
+                        return Err(Unsupported(Parameter::Brightness));
+                    }
+                    if level == Percent::ZERO {
+                        return Err(ModelError::OutsideProfile(Parameter::Brightness));
+                    }
                 }
                 if let Some(value) = speed {
                     check_range(Parameter::Speed, value, caps.speed.as_ref())?;

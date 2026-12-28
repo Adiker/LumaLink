@@ -1,40 +1,64 @@
 # Zengge LEDnetWF · experimental / eksperymentalny
 
-## English
-
-The `LEDnetWF` prefix selects service `FFFF`, write characteristic `FF01`
-and optional notifications on `FF02`. Older `LEDnet` devices use Magic Home
-(`FFE5/FFE9`). A matching name, a successful write or a notification alone
-cannot establish that the light followed a command.
-
-For `LEDnetWF010033…` (Mini RGB, product `0x33`), the app offers power,
-RGB and 20 SIMPLE catalogue entries. There is no separate brightness,
-speed, white, CT, microphone or hardware scene control. RGBW and RGBCW
-profiles expose white and, for RGBCW, CT. These are software capabilities.
-
-**Hardware report.** A user reported that 0.4.2 debug2 resolved the issue on
-one Mini RGB controller. The 0.4.3 candidate uses the same compact power
-and RGB frames only for product ID `0x0033`. Effects and other products
-retain their original formats. To check the candidate, record the visible
-response to power, red, green, blue and an effect before and after reconnecting.
-Keep GATT results separate and remove addresses and personal names from logs.
-
 ## Polski
 
-Prefiks `LEDnetWF` oznacza usługę `FFFF`, zapis do `FF01` i opcjonalne
-powiadomienia z `FF02`. Starsze `LEDnet` korzystają z Magic Home
-(`FFE5/FFE9`). Zgodna nazwa, udany zapis ani samo powiadomienie nie
-potwierdzają reakcji światła.
+W zakładce **Efekty** wybierz efekt i szybkość. 0% oznacza najwolniejsze
+tempo, 100% najszybsze. Kontroler rozróżnia 31 poziomów. Zmiana szybkości
+lub jasności ponownie uruchamia efekt wybrany na liście. Wysyłanie na żywo
+łączy szybkie zmiany. Po jego wyłączeniu użyj przycisku wysyłania.
 
-Dla `LEDnetWF010033…` (Mini RGB, produkt `0x33`) aplikacja oferuje
-zasilanie, RGB i katalog 20 efektów SIMPLE. Brak osobnej regulacji jasności,
-szybkości, bieli, CT, mikrofonu i scen sprzętowych. Profile RGBW i RGBCW
-udostępniają biel, a RGBCW także CT. To możliwości oprogramowania.
+| Produkty SIMPLE (ID szesnastkowe) | Dostępne funkcje |
+| --- | --- |
+| Wszystkie profile SIMPLE | Zasilanie, RGB, 20 efektów (ID 37–56), szybkość 0–100% |
+| 08, 33, 3C, 54, 5B | Jasność efektu 1–100% w tej samej ramce |
+| 08, 3C, 54, 5B | Bursztynowa świeca o trzech amplitudach migotania (ID 101–103) |
+| 08, 3C | Niezależne polecenie jasności 0–100% |
+| 08, 3C, 48 | Mikrofon kontrolera. Ustaw czułość 1–100% i kliknij włączenie mikrofonu, aby zastosować wartość |
+| 04, 06, 20, 26, 27, 44, 48, 54 | Biel |
+| 07, 0E, 1E, 25, 29, 35, 3B | Biel i mieszanie ciepłej z zimną |
 
-**Wynik próby sprzętowej.** Użytkownik zgłosił, że 0.4.2 debug2 rozwiązał
-problem na jednym kontrolerze Mini RGB. Kandydat 0.4.3 stosuje te same
-krótkie ramki zasilania i RGB wyłącznie dla produktu `0x0033`. Format
-efektów i poleceń dla innych modeli pozostał bez zmian. W próbie kandydata
-sprawdź widoczną reakcję na zasilanie, czerwony, zielony, niebieski i efekt
-przed ponownym połączeniem i po nim. Zapisz wyniki GATT oddzielnie.
-Usuń z logów adresy i nazwy własne.
+Dla Mini RGB `0x33` jasność dotyczy efektu. W scenie lokalnej użyj pól
+jasności i szybkości w trybie efektu. Puste pola oznaczają odpowiednio
+100% i 50%. Starsze wersje aplikacji mogą odrzucić konfigurację po
+zapisaniu sceny z nowym polem jasności efektu. Przed takim testem
+wyeksportuj konfigurację. Grupa udostępnia tylko wspólne ustawienia.
+
+## English
+
+In **Effects**, select an effect and set its speed. 0% is slowest, 100%
+fastest, with 31 distinct steps. Adjusting speed or effect brightness
+reissues the selected effect. Use the send buttons when live control is off.
+The controller receives a single frame with the selected values.
+
+All SIMPLE profiles offer power, RGB and 20 effects (IDs 37–56). Products
+08, 33, 3C, 54 and 5B support effect brightness (1–100%). Except for 33,
+these also offer three amber candle presets (IDs 101–103). Products 08
+and 3C support independent brightness. On 08, 3C and 48 choose sensitivity
+(1–100%) and press Enable microphone to apply it. RGBW adds white and
+RGBCW adds white mixing. Product IDs are hexadecimal.
+
+For local LEDnetWF effects the brightness and speed fields default to
+100% and 50%. Export settings before saving a scene with effect brightness,
+as older versions may reject the new field. Groups expose shared controls.
+
+## CLI
+
+```sh
+lumalink ctl effect 37 --speed 80 --brightness 45 --device "Mini RGB"
+lumalink ctl effect 37 --speed 20 --device "RGBW"
+```
+
+## BLE
+
+`LEDnetWF` uses FFFF / FF01 with optional notifications on FF02.
+Older `LEDnet` uses Magic Home (FFE5 / FFE9). Unknown names retain
+the generic RGB fallback. Symphony and IOTBT require separate protocols.
+
+Mini RGB (0033) retains the compact power and RGB commands reported
+working in debug2. A GATT write does not confirm the visible result.
+Compare slow and fast cross-fades, repeat after reconnecting and check
+power and RGB separately. Remove identifiers from shared logs.
+
+Protocol references / Źródła
+[profile produktów](https://github.com/8none1/lednetwf_ble/blob/main/custom_components/lednetwf_ble/const.py)
+· [formaty poleceń](https://github.com/8none1/lednetwf_ble/blob/main/custom_components/lednetwf_ble/protocol.py).

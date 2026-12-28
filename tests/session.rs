@@ -34,6 +34,7 @@ fn rgb(v: u8) -> Command {
 }
 fn effect() -> Command {
     Command::Mode(Mode::Effect {
+        brightness: None,
         key: EffectKey {
             driver: Driver::Fff0,
             catalog: Catalog::Melk,
@@ -583,6 +584,7 @@ async fn interruption_between_frames_keeps_completed_speed_only() {
             unreachable!()
         };
         let cmd = Command::Mode(Mode::Effect {
+            brightness: None,
             key,
             speed: Some(Percent::FULL),
         });

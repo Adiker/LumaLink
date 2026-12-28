@@ -61,6 +61,8 @@ pub fn profile(name: &str) -> Option<Profile> {
         return None;
     };
     let caps = Capabilities {
+        candle: false,
+        effect_brightness: false,
         power: true,
         brightness: Some(Percent::ZERO..=Percent::FULL),
         rgb: true,

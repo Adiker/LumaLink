@@ -30,8 +30,9 @@ pub fn catalog_model(
     family: Catalog,
     scenes: bool,
     query: &str,
+    candle: bool,
 ) -> (ModelRc<SharedString>, Vec<&'static catalog::Entry>) {
-    let list = matches(family, scenes, query);
+    let list = matching_entries(family, scenes, query, candle);
     let model = CatalogModel::model(list.clone());
     (model, list)
 }
@@ -175,6 +176,8 @@ pub fn capabilities(ui: &MainWindow, caps: lumalink::model::Capabilities) {
     ui.set_can_ct(caps.ct);
     ui.set_can_mic(caps.microphone);
     ui.set_can_speed(caps.speed.is_some());
+    ui.set_can_candle(caps.candle);
+    ui.set_can_effect_brightness(caps.effect_brightness);
     ui.set_can_scene(caps.hardware_scenes);
     ui.set_tab(0);
     ui.set_scenes(false);
@@ -182,10 +185,20 @@ pub fn capabilities(ui: &MainWindow, caps: lumalink::model::Capabilities) {
     filter(ui);
 }
 
-fn matches(family: Catalog, scenes: bool, query: &str) -> Vec<&'static catalog::Entry> {
+fn matching_entries(
+    family: Catalog,
+    scenes: bool,
+    query: &str,
+    candle: bool,
+) -> Vec<&'static catalog::Entry> {
     let q = query.trim().to_lowercase();
     catalog::entries(family)
         .iter()
+        .chain(
+            catalog::CANDLES
+                .iter()
+                .filter(|_| candle && family == Catalog::LednetWf),
+        )
         .filter(|e| {
             (e.key.kind == EffectKind::HardwareScene) == scenes
                 && (e.name.to_lowercase().contains(&q)
@@ -197,7 +210,7 @@ fn matches(family: Catalog, scenes: bool, query: &str) -> Vec<&'static catalog::
 
 fn filter(ui: &MainWindow) {
     let list = family(ui)
-        .map(|c| matches(c, ui.get_scenes(), &ui.get_query()))
+        .map(|c| matching_entries(c, ui.get_scenes(), &ui.get_query(), ui.get_can_candle()))
         .unwrap_or_default();
     ui.set_effects(CatalogModel::model(list));
     ui.set_effect_index(0);
@@ -239,15 +252,43 @@ fn adjustment(ui: &MainWindow, action: crate::Adjustment, value: i32) -> Option<
         crate::Adjustment::Ct if ui.get_can_ct() => {
             pct.map(|warm| Command::Mode(Mode::Ct(WhiteMix { warm })))
         }
-        crate::Adjustment::Speed if ui.get_can_speed() => pct.map(Command::Speed),
-        crate::Adjustment::Effect => {
-            effect(ui).map(|key| Command::Mode(Mode::Effect { key, speed: None }))
+        crate::Adjustment::Speed | crate::Adjustment::Effect
+            if family(ui) == Some(Catalog::LednetWf) =>
+        {
+            let speed = if action == crate::Adjustment::Speed {
+                pct?
+            } else {
+                Percent::try_from(ui.get_speed().round() as i32).ok()?
+            };
+            let brightness = if ui.get_can_effect_brightness() {
+                Some(Percent::try_from(ui.get_effect_light().round() as i32).ok()?)
+            } else {
+                None
+            };
+            Some(Command::Mode(Mode::Effect {
+                key: effect(ui)?,
+                speed: Some(speed),
+                brightness,
+            }))
         }
+        crate::Adjustment::Speed if ui.get_can_speed() => pct.map(Command::Speed),
+        crate::Adjustment::Effect => effect(ui).map(|key| {
+            Command::Mode(Mode::Effect {
+                key,
+                speed: None,
+                brightness: None,
+            })
+        }),
         crate::Adjustment::Mic if ui.get_can_mic() => Some(Command::Microphone(value != 0)),
         crate::Adjustment::Sensitivity if ui.get_can_mic() => pct.map(Command::Sensitivity),
-        crate::Adjustment::Eq if ui.get_can_mic() && (0..=255).contains(&value) => {
+        crate::Adjustment::Eq
+            if family(ui) != Some(Catalog::LednetWf)
+                && ui.get_can_mic()
+                && (0..=255).contains(&value) =>
+        {
             family(ui).map(|catalog| {
                 Command::Mode(Mode::Effect {
+                    brightness: None,
                     key: EffectKey {
                         driver: Driver::Fff0,
                         catalog,
@@ -627,18 +668,22 @@ pub(crate) mod tests {
             (Catalog::Lotus, false, 29, "ELK-X"),
             (Catalog::Lotus, true, 0, "ELK-X"),
         ] {
-            let entries = matches(family, scenes, "");
+            let entries = matching_entries(family, scenes, "", false);
             assert_eq!(entries.len(), count);
             let encoder = Encoder::new(name).unwrap();
             for entry in entries {
                 assert_eq!(entry.key.catalog, family);
                 assert_eq!(entry.key.kind == EffectKind::HardwareScene, scenes);
-                assert!(matches(family, scenes, &entry.key.id.to_string()).contains(&entry));
-                assert!(matches(family, scenes, entry.name).contains(&entry));
+                assert!(
+                    matching_entries(family, scenes, &entry.key.id.to_string(), false)
+                        .contains(&entry)
+                );
+                assert!(matching_entries(family, scenes, entry.name, false).contains(&entry));
                 let frames = encoder
                     .encode(
                         Output::Main,
                         Command::Mode(Mode::Effect {
+                            brightness: None,
                             key: entry.key,
                             speed: None,
                         }),
@@ -648,8 +693,8 @@ pub(crate) mod tests {
                 assert_eq!(frames[0][2], if scenes { 0x31 } else { 3 });
             }
         }
-        assert!(!matches(Catalog::Melk, false, "bASic").is_empty());
-        assert!(matches(Catalog::Melk, false, "does not exist").is_empty());
+        assert!(!matching_entries(Catalog::Melk, false, "bASic", false).is_empty());
+        assert!(matching_entries(Catalog::Melk, false, "does not exist", false).is_empty());
     }
 
     #[test]
@@ -810,6 +855,38 @@ pub(crate) mod tests {
         assert!(
             matches!(next(), Command::Mode(Mode::Effect { key, .. }) if key.driver == Driver::LednetWf)
         );
+        assert!(ui.get_can_speed() && ui.get_can_effect_brightness());
+        ui.set_effect_index(7);
+        ui.set_effect_light(42.);
+        ui.set_speed(80.);
+        for action in [Speed, Effect] {
+            ui.invoke_adjust(action, 80);
+            assert!(
+                matches!(next(),Command::Mode(Mode::Effect{key,speed:Some(s),brightness:Some(b)}) if key.id == 44 && s.value()==80 && b.value()==42)
+            );
+        }
+        profile(
+            &ui,
+            lumalink::protocol::lednetwf::profile("LEDnetWF010035AABBCC").as_ref(),
+        );
+        assert!(ui.get_can_speed() && !ui.get_can_effect_brightness());
+        ui.invoke_adjust(Speed, 0);
+        assert!(matches!(
+            next(),
+            Command::Mode(Mode::Effect {
+                speed: Some(Percent::ZERO),
+                brightness: None,
+                ..
+            })
+        ));
+        profile(
+            &ui,
+            lumalink::protocol::lednetwf::profile("LEDnetWF010008AABBCC").as_ref(),
+        );
+        assert!(ui.get_can_mic() && ui.get_can_brightness());
+        assert_eq!(ui.get_effects().row_count(), 23);
+        ui.invoke_adjust(Eq, 2);
+        assert!(rx.try_recv().is_err());
         // Live effect adjustment must stay silent when live_control is off or not live.
         profile(&ui, fff0::profile("MELK-OA21 A1").as_ref());
         ui.set_effect_index(1);

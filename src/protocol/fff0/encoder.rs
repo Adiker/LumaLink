@@ -84,7 +84,7 @@ impl Encoder {
             Command::Mode(Mode::Ct(mix)) => {
                 W::Cct(mix.warm.value().into(), mix.cool().value().into())
             }
-            Command::Mode(Mode::Effect { key, speed }) => {
+            Command::Mode(Mode::Effect { key, speed, .. }) => {
                 if let Some(speed) = speed {
                     frames.push(scalar(2, speed.value()));
                 }

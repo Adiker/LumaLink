@@ -80,6 +80,7 @@ pub enum Action {
     Effect {
         id: u16,
         speed: Option<Percent>,
+        brightness: Option<Percent>,
         scene: bool,
         target: TargetSelector,
     },
@@ -109,7 +110,7 @@ Usage:
   lumalink ctl [--standalone] [--config PATH] brightness <0-100> (--device NAME | --group NAME | --all)
   lumalink ctl [--standalone] [--config PATH] white <0-100> (--device NAME | --group NAME | --all)
   lumalink ctl [--standalone] [--config PATH] ct <0-100> (--device NAME | --group NAME | --all)
-  lumalink ctl [--standalone] [--config PATH] effect <ID> [--speed 0-100] [--scene] (--device NAME | --group NAME | --all)
+  lumalink ctl [--standalone] [--config PATH] effect <ID> [--speed 0-100] [--brightness 1-100] [--scene] (--device NAME | --group NAME | --all)
   lumalink ctl sleep <MINUTES|off>
   lumalink ctl --version
   lumalink ctl --help";
@@ -215,7 +216,7 @@ fn reject_extras(
     allow_def: bool,
 ) -> Result<(), String> {
     if !allow_b && extra.brightness.is_some() {
-        return Err("--brightness is only valid with 'rgb'.".into());
+        return Err("--brightness is only valid with 'rgb' or 'effect'.".into());
     }
     if !allow_eff && (extra.speed.is_some() || extra.scene) {
         return Err("--speed and --scene are only valid with 'effect'.".into());
@@ -358,10 +359,18 @@ pub fn parse_args(raw: &[String]) -> Result<Invocation, String> {
                 .parse::<u16>()
                 .map_err(|_| format!("Invalid effect ID '{id_arg}'."))?;
             let (target, extra) = parse_target_flags(&rest[2..])?;
-            reject_extras(&extra, false, true, false)?;
+            reject_extras(&extra, true, true, false)?;
+            if extra.brightness == Some(Percent::ZERO)
+                || (extra.scene && extra.brightness.is_some())
+            {
+                return Err(
+                    "Effect brightness must be 1-100 and cannot be used with --scene.".into(),
+                );
+            }
             Action::Effect {
                 id,
                 speed: extra.speed,
+                brightness: extra.brightness,
                 scene: extra.scene,
                 target,
             }
@@ -433,11 +442,13 @@ fn to_ipc_request(action: &Action) -> Option<IpcRequest> {
         Action::Effect {
             id,
             speed,
+            brightness,
             scene,
             target,
         } => Some(IpcRequest::Effect {
             id: *id,
             speed: speed.map(Percent::value),
+            brightness: brightness.map(Percent::value),
             scene: *scene,
             target: target.to_ipc(),
         }),
@@ -887,6 +898,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Action::Effect {
             id,
             speed,
+            brightness,
             scene,
             target,
         } => resolve_targets_with(&cfg, &target, |profile| {
@@ -906,6 +918,7 @@ pub fn run(args: &[String]) -> ExitCode {
             };
             Ok(Look {
                 mode: Some(Mode::Effect {
+                    brightness,
                     key: EffectKey {
                         driver: p.key.driver,
                         catalog,
@@ -1058,6 +1071,7 @@ mod tests {
             Action::Effect {
                 id: 49,
                 speed: Some(Percent::try_from(80).unwrap()),
+                brightness: None,
                 scene: true,
                 target: TargetSelector::All,
             }
@@ -1083,6 +1097,26 @@ mod tests {
                 target: TargetSelector::Group("Pokój".into()),
             }
         );
+        let args = parse_args(&sv(&[
+            "effect",
+            "37",
+            "--speed",
+            "0",
+            "--brightness",
+            "43",
+            "--all",
+        ]))
+        .unwrap();
+        assert!(matches!(
+            to_ipc_request(&args.action),
+            Some(IpcRequest::Effect {
+                id: 37,
+                speed: Some(0),
+                brightness: Some(43),
+                ..
+            })
+        ));
+        assert!(parse_args(&sv(&["effect", "37", "--brightness", "0", "--all"])).is_err());
         assert!(parse_args(&sv(&["rgb", "badhex", "--all"])).is_err());
         assert!(parse_args(&sv(&["power", "on"])).is_err());
         assert!(parse_args(&sv(&["white", "50", "--speed", "10", "--all"])).is_err());

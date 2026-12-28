@@ -44,9 +44,9 @@ verifies the matching writable GATT characteristic before enabling controls.
 | Lotus | FFF0 / FFF3 | `ELK-`, `ELK~`, `ELK_`, `XSL-`, `CLK-` | 29 | — |
 | Triones / HappyLighting | FFD5 / FFD9 | `Triones-`, `Triones+`, `QHM-`, `LEDBlue-` | 20 | — |
 | Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` (except `LEDnetWF`) | 20 | — |
-| Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20 | — |
+| Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20–23 | — |
 
-**LEDnetWF is experimental.** One Mini RGB (`0x33`) user reported that debug2 resolved the issue. The candidate uses the same compact power and RGB commands.
+**LEDnetWF is experimental.** A user confirmed the new effect controls on a Mini RGB (`0x33`). Other models still need hardware testing.
 A successful GATT write does not confirm a visible change. See [limitations and test plan](docs/lednetwf.md).
 
 The table lists the app’s catalogues. [Hardware tests](docs/f6.md) cover one

@@ -1,3 +1,15 @@
+# LumaLink 0.4.4
+
+- [LEDnetWF SIMPLE](docs/lednetwf.md) obsługuje szybkość efektów 0–100% i, na wybranych modelach, jasność efektów 1–100%. Ustawienia działają w panelu, scenach lokalnych i CLI.
+- Dodano trzy warianty efektu świecy, sterowanie mikrofonem i niezależną jasność na zgodnych urządzeniach. Poprawiono rozpoznawanie modeli i dobór ramek BLE.
+- Przed zapisaniem sceny z jasnością efektu wyeksportuj konfigurację, jeśli planujesz wrócić do starszej wersji. Może ona odrzucić nowe pole.
+
+**English**
+
+- [LEDnetWF SIMPLE](docs/lednetwf.md) now supports effect speed from 0 to 100% and effect brightness from 1 to 100% on compatible models. Both settings work in the panel, local scenes and CLI.
+- Added three candle presets, microphone controls and independent brightness on supported devices. Improved model detection and BLE command selection.
+- If you plan to downgrade, export your settings before saving a scene with effect brightness. Older versions may reject the new field.
+
 # LumaLink 0.4.3
 
 - Harmonogram zachowuje reguły godzinowe przy braku lokalizacji i w dni polarne. [Zmiana czasu](docs/configuration.md#harmonogram-i-zmiana-czasu) wymaga osobnej obsługi.

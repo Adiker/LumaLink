@@ -49,6 +49,8 @@ pub fn profile(driver: Driver, name: &str) -> Option<Profile> {
         _ => return None,
     };
     let caps = Capabilities {
+        candle: false,
+        effect_brightness: false,
         power: true,
         brightness: None,
         rgb: true,
@@ -173,7 +175,7 @@ impl Encoder {
             Command::Mode(Mode::White(pct)) => {
                 EncodedFrame::from_array([0x56, 0x00, 0x00, 0x00, percent_to_u8(pct), 0x0F, 0xAA])
             }
-            Command::Mode(Mode::Effect { key, speed }) => {
+            Command::Mode(Mode::Effect { key, speed, .. }) => {
                 if key.driver != self.driver
                     || key.kind != EffectKind::Effect
                     || catalog::find(key).is_none()
