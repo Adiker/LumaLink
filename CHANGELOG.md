@@ -1,3 +1,17 @@
+# LumaLink 0.4.3 · kandydat / unreleased
+
+- Harmonogram zachowuje reguły godzinowe przy braku lokalizacji i w dni polarne. [Zmiana czasu](docs/configuration.md#harmonogram-i-zmiana-czasu) wymaga osobnej obsługi.
+- Kółko myszy obsługuje suwaki i listy. Tryb na żywo obejmuje efekty, sceny sprzętowe, czułość i EQ. Niezależne zmiany w ciągu 60 ms nie kasują się nawzajem.
+- Poprawiono sprawdzanie sum źródeł runtime AppImage.
+- [LEDnetWF](docs/lednetwf.md) Mini RGB (`0x0033`) używa krótkich ramek zasilania i RGB z debug2. Pozostałe modele zachowują poprzedni format.
+
+**English**
+
+- Clock rules survive missing location data and polar days. Timers still assume a fixed UTC offset across daylight saving changes.
+- Sliders and dropdowns support the mouse wheel. Live send covers effects, built-in scenes, sensitivity and EQ. Independent edits survive the 60 ms update window.
+- Fixed AppImage runtime source verification.
+- [LEDnetWF](docs/lednetwf.md) Mini RGB (`0x0033`) uses the compact power and RGB frames from debug2. Other models retain their previous format.
+
 # LumaLink 0.4.2
 
 - Dodano eksperymentalną obsługę kontrolerów BLE **Zengge `LEDnetWF`** (`FFFF` / `FF01`, opcjonalne powiadomienia `FF02`), w tym wariantu `LEDnetWF010033...` (`0x33` / `Ctrl_Mini_RGB`) oraz wariantów RGBW i RGBCW, z rozdzieleniem prefiksu `LEDnetWF` od starszego sterownika `MagicHome` (`FFE5` / `FFE9`), 8-bajtowym nagłówkiem transportowym BLE i katalogiem 20 wbudowanych efektów SIMPLE (`0x38` / `0x61`).

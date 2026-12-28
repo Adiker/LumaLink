@@ -110,3 +110,21 @@ Testy używają katalogów tymczasowych. Symulują brak miejsca po zapisaniu
 fragmentu dokumentu i wymuszają nieudaną podmianę pliku na katalog.
 Sprawdzają bajty oryginału, sprzątanie i ponowienie zapisu. Test Slint
 korzysta z symulatora BLE i wymaga pulpitu lub Xvfb.
+
+## Harmonogram i zmiana czasu
+
+Brak współrzędnych lub wschodu/zachodu danego dnia pomija tylko ten
+termin. Planista sprawdza dziś i siedem kolejnych dni. Jeśli nie znajdzie
+żadnego zdarzenia (np. przez cały tydzień polarny), czeka na zmianę
+konfiguracji lub ponowne uruchomienie.
+
+**Ograniczenie DST.** Planista przyjmuje bieżący offset UTC i doby po
+86 400 sekund. W strefie Europe/Warsaw od 01:30 do 03:30 w dniu
+29.03.2026 upływa godzina, a 25.10.2026 trzy godziny. Obecny timer
+odczeka w obu przypadkach dwie. Po zmianie czasu uruchom aplikację
+ponownie, aby przeliczyć przyszłe terminy. Pominięte akcje nie są nadrabiane.
+
+Osobny etap wymaga przeliczenia daty lokalnej na konkretny moment UTC
+na Linuksie i Windows, ustalenia zasad dla brakujących i powtórzonych
+godzin oraz ponownego planowania po wznowieniu systemu lub zmianie strefy.
+Testy powinny używać symulowanego zegara i obejmować też reguły słoneczne.

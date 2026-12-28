@@ -16,9 +16,15 @@ Wybranie zakładki, zmiana motywu i otwarcie diagnostyki nie wysyłają ramek.
 | Ostatnie kolory | Do sześciu ostatnich kolorów wybranych do wysłania w bieżącym uruchomieniu. Kliknięcie próbki przywraca ją w edytorze. |
 | Jasność i zasilanie | Dostępne niezależnie od zakładki. Jasność urządzenia nie zmienia składowych RGB. |
 | Biel | W steruje osobnym kanałem bieli. CT ustawia względne udziały ciepłego i zimnego kanału, których suma wynosi 100%. |
-| Efekty | Filtruj po fragmencie nazwy lub grupy albo wpisz dziesiętny ID. Wybierz pozycję i kliknij **Uruchom**. Szybkość wysyła się osobno. |
-| Sceny sprzętowe | Osobna lista w zakładce efektów MELK. Wybór uruchamia funkcję kontrolera po kliknięciu **Uruchom**. |
+| Efekty | Filtruj po fragmencie nazwy lub grupy albo wpisz dziesiętny ID. Wybierz pozycję (albo przewiń listę kółkiem myszy) i kliknij **Uruchom**; przy włączonej opcji **Wysyłaj na żywo** zmiana pozycji wysyła efekt od razu. Szybkość wysyła się osobno. |
+| Sceny sprzętowe | Osobna lista w zakładce efektów MELK. Wybór uruchamia funkcję kontrolera po kliknięciu **Uruchom** lub od razu przy włączonej opcji **Wysyłaj na żywo**. |
 | Mikrofon | Włączenie i wyłączenie mikrofonu kontrolera, czułość i numer profilu EQ to osobne polecenia. Aplikacja nie używa mikrofonu komputera. |
+
+Tryb na żywo grupuje edycje przez 60 ms. Wysyła ostatnią wartość każdej
+niezależnej regulacji. Kolor, biel, CT, efekt, scena sprzętowa i EQ wybierają
+jeden tryb wyjścia, więc wygrywa ostatni wybór. Czułość i EQ można zmieniać
+na żywo. Włączanie i wyłączanie mikrofonu wymaga kliknięcia przycisku.
+Kółko zmienia suwak o 5 jednostek, EQ o 1, a listę o jedną pozycję.
 
 ### Dostępność według profilu
 
@@ -36,7 +42,7 @@ ponownie sprawdza profil przed zapisem.
 
 ## Klawiatura i skala
 
-Tab i Shift+Tab zmieniają fokus. Na suwaku użyj strzałek w lewo i w prawo.
+Tab i Shift+Tab zmieniają fokus. Na suwaku użyj strzałek w lewo i w prawo albo kółka myszy.
 Enter w polu HEX zatwierdza sześć cyfr szesnastkowych z opcjonalnym znakiem
 `#`. Escape zamyka dodatkowy widok, anuluje oczekujące potwierdzenie,
 skanowanie lub łączenie, a w panelu przywraca zakładkę koloru.

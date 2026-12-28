@@ -48,9 +48,9 @@ will keep using the saved entry.
 |---|---|
 | No adapter | Check Bluetooth power and permissions. On Linux, run `systemctl is-active bluetooth` and `bluetoothctl show`. |
 | No scan result | Disconnect the phone app, move the adapter closer to the strip and away from USB 3 cables, then scan again. |
-| Incompatible profile | Check the [Bluetooth name](../README.md#compatible-controllers). The controller must expose writable FFF3 in service FFF0. |
+| Incompatible profile | Check the [Bluetooth name](../README.md#compatible-controllers). The writable characteristic must match the service listed for that family. |
 | Connection timed out | Check power, scan again and reconnect. Verify the light before sending another command. |
-| Effects missing in a group | Select only MELK or only Lotus devices. The two families use different effect catalogues. |
+| Effects missing in a group | Select devices that share one effect catalogue. |
 | AppImage fails without FUSE | Append `--appimage-extract-and-run` to the launch command. |
 
 Open **Diagnostics** to find the step that failed. Remove
@@ -80,3 +80,16 @@ build, download `lumalink-VERSION.tar.gz` and `SHA256SUMS` from the
 [release](https://github.com/Adiker/LumaLink/releases/latest). Verify the
 archive against its checksum, extract it and run `cargo build --release --frozen`
 inside it. GitHub’s automatic source archives omit the vendored dependencies.
+
+## Wheel and live controls
+
+Scroll over a slider to change it by 5 units, or by 1 for EQ. A dropdown
+moves one entry. **Live send** groups rapid edits over 60 ms and sends
+the final value of each independent control. Effects, built-in scenes
+and EQ select a mode, so only the last mode is sent. Use the buttons to
+turn the controller microphone on or off. Disable live sending to browse
+effects without starting them. See [LEDnetWF limitations](lednetwf.md).
+
+If a solar event or location is missing, clock rules still run. The timer
+assumes a fixed UTC offset. Restart the app after a daylight saving change
+to recalculate future events. Missed actions are not replayed.

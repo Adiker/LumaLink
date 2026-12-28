@@ -36,27 +36,108 @@ component Dot inherits Rectangle {
     }
 }
 
+component WheelSlider inherits TouchArea {
+    in property <string> description;
+    in property <int> limit;
+    in property <int> wheel-step: 5;
+    in property <float> level;
+    callback edit(int);
+
+    changed level => { knob.value = root.level; }
+    scroll-event(event) => {
+        if !root.enabled || event.delta-y == 0px { return reject; }
+        let current = round(root.level);
+        let next = clamp(current + (event.delta-y > 0px ? root.wheel-step : -root.wheel-step), 0, root.limit);
+        if next != current {
+            knob.value = next;
+            root.edit(next);
+        }
+        return accept;
+    }
+    knob := Slider {
+        width: 100%; height: 100%;
+        accessible-label: root.description;
+        enabled: root.enabled;
+        maximum: root.limit; step: 1;
+        value: root.level;
+        changed(v) => { if round(v) != round(root.level) { root.edit(round(v)); } }
+    }
+}
+
 component Channel inherits HorizontalLayout {
     in property <string> label;
     in property <color> tint;
     in property <bool> active;
     in property <string> description: root.label;
     in property <int> limit: 255;
+    in property <int> wheel-step: 5;
     in property <float> level;
     callback edit(int);
     spacing: 12px;
     Dot { tint: root.tint; }
     RowText { width: 20px; text: root.label; font-weight: 600; }
-    changed level => { knob.value = root.level; }
-    knob := Slider {
-        accessible-label: root.description;
+    WheelSlider {
+        horizontal-stretch: 1;
         enabled: root.active;
-        maximum: root.limit; step: 1;
-        value: root.level; changed(v) => {root.edit(round(v));}
+        description: root.description;
+        limit: root.limit;
+        level: root.level;
+        wheel-step: root.wheel-step;
+        edit(v) => { root.edit(v); }
     }
     RowText {
         width: 50px; horizontal-alignment: right;
         text: round(root.level) + (root.limit == 100 ? "%" : "");
+    }
+}
+
+component WheelComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    out property <string> current-value <=> box.current-value;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback selected(string);
+
+    min-width: box.min-width;
+    min-height: box.min-height;
+    preferred-width: box.preferred-width;
+    preferred-height: box.preferred-height;
+    vertical-stretch: 0;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        scroll-event(event) => {
+            if !root.enabled || root.model.length <= 1 || event.delta-y == 0px {
+                return reject;
+            }
+            if event.delta-y < 0px {
+                if root.current-index < root.model.length - 1 {
+                    root.current-index = max(0, root.current-index + 1);
+                    root.selected(root.model[root.current-index]);
+                }
+                return accept;
+            }
+            if event.delta-y > 0px {
+                if root.current-index > 0 {
+                    root.current-index = min(root.model.length - 1, root.current-index - 1);
+                    root.selected(root.model[root.current-index]);
+                }
+                return accept;
+            }
+            return reject;
+        }
+        box := ComboBox {
+            width: 100%;
+            height: 100%;
+            accessible-label: root.label;
+            model: root.model;
+            current-index <=> root.current-index;
+            enabled: root.enabled;
+            selected(value) => { root.selected(value); }
+        }
     }
 }
 
@@ -96,6 +177,7 @@ export component MainWindow inherits Window {
     in property <[string]> scene-effects;
     in-out property <int> scene-effect-index: -1;
     callback toggle-live(bool);
+    callback cancel-live();
     callback live-brightness(int);
     callback live-adjust(Adjustment, int);
     callback forget-saved();
@@ -289,17 +371,17 @@ export component MainWindow inherits Window {
                     clicked => { root.page = 0; root.manage = !root.manage; root.confirming = false; }
                 }
                 if root.width >= 850px: RowText { text: @tr("Language"); }
-                ComboBox {
+                WheelComboBox {
                     width: 112px;
-                    accessible-label: @tr("Language");
+                    label: @tr("Language");
                     model: ["Polski", "English"];
                     current-index <=> root.language-index;
                     selected(value) => { root.change-language(self.current-index); }
                 }
                 if root.width >= 850px: RowText { text: @tr("Theme"); }
-                theme := ComboBox {
+                theme := WheelComboBox {
                     width: root.width >= 850px ? 176px : 124px;
-                    accessible-label: @tr("Theme");
+                    label: @tr("Theme");
                     model: [@tr("System"), @tr("Light"), @tr("Dark"), "OLED"];
                     current-index <=> root.theme-index;
                     selected(value) => { root.change-theme(self.current-index); }
@@ -359,8 +441,8 @@ export component MainWindow inherits Window {
                             overflow: elide;
                             horizontal-stretch: 1;
                         }
-                        if !root.multi && !root.ready: ComboBox {
-                            accessible-label: @tr("Bluetooth device");
+                        if !root.multi && !root.ready: WheelComboBox {
+                            label: @tr("Bluetooth device");
                             horizontal-stretch: 1;
                             enabled: root.idle && root.devices.length > 0;
                             model: root.devices;
@@ -399,7 +481,7 @@ export component MainWindow inherits Window {
                         Text { text: @tr("Local scenes"); font-size: 20px; font-weight: 700; color: Palette.foreground; }
                         HorizontalLayout {
                             spacing: 8px;
-                            ComboBox { accessible-label: @tr("Saved scenes"); horizontal-stretch: 1;
+                            WheelComboBox { label: @tr("Saved scenes"); horizontal-stretch: 1;
                                 model: root.local-scenes; current-index <=> root.local-index;
                                 enabled: root.local-scenes.length > 0;
                                 selected(value) => {root.deleting=false;root.scene-action(SceneAction.load,root.local-index);}
@@ -434,7 +516,7 @@ export component MainWindow inherits Window {
                         Text {text:@tr("Add a saved device or the selection from Groups. Leave fields blank to keep their current values.");wrap:word-wrap;color:Palette.foreground;}
                         HorizontalLayout {
                             spacing: 8px;
-                            ComboBox {accessible-label:@tr("Scene device"); horizontal-stretch:1;model:root.saved;current-index <=> root.local-device;enabled:root.saved.length>0;}
+                            WheelComboBox {label:@tr("Scene device"); horizontal-stretch:1;model:root.saved;current-index <=> root.local-device;enabled:root.saved.length>0;}
                             Button {text:@tr("Add target");enabled:root.saved.length>0;clicked => {root.scene-action(SceneAction.add,root.local-device);} }
                             Button {text:@tr("Add selection");enabled:root.target-count>0;clicked => {root.scene-action(SceneAction.selection,0);} }
                         }
@@ -449,16 +531,16 @@ export component MainWindow inherits Window {
                             spacing: 8px;
                             HorizontalLayout {
                                 spacing: 8px;
-                                ComboBox {accessible-label:@tr("Scene power"); model:[@tr("Keep power state"),@tr("On"),@tr("Off")];current-index <=> root.local-power;}
+                                WheelComboBox {label:@tr("Scene power"); model:[@tr("Keep power state"),@tr("On"),@tr("Off")];current-index <=> root.local-power;}
                                 Text {text:@tr("Brightness %");color:Palette.foreground;vertical-alignment:center;}
                                 LineEdit {accessible-label:@tr("Scene brightness");placeholder-text:@tr("Brightness 0–100%");text <=> root.local-brightness;enabled:root.local-power!=2;}
-                                ComboBox {accessible-label:@tr("Scene mode");model:[@tr("Keep mode"),"RGB",@tr("White"),"CT",@tr("Effect"),@tr("MELK scene"),"EQ"];current-index <=> root.local-mode;enabled:root.local-power!=2;selected(v)=>{root.sync-scene-catalog();}}
+                                WheelComboBox {label:@tr("Scene mode");model:[@tr("Keep mode"),"RGB",@tr("White"),"CT",@tr("Effect"),@tr("MELK scene"),"EQ"];current-index <=> root.local-mode;enabled:root.local-power!=2;selected(v)=>{root.sync-scene-catalog();}}
                             }
                             if (root.local-mode == 4 || root.local-mode == 5) && root.local-power != 2 && root.scene-effects.length > 0: HorizontalLayout {
                                 spacing: 8px;
                                 RowText { text: @tr("Catalogue"); }
-                                ComboBox {
-                                    accessible-label: @tr("Scene effect");
+                                WheelComboBox {
+                                    label: @tr("Scene effect");
                                     horizontal-stretch: 1;
                                     model: root.scene-effects;
                                     current-index <=> root.scene-effect-index;
@@ -484,8 +566,8 @@ export component MainWindow inherits Window {
                         spacing: 10px;
                         HorizontalLayout {
                             spacing: 8px;
-                            ComboBox {
-                                accessible-label: @tr("Saved groups");
+                            WheelComboBox {
+                                label: @tr("Saved groups");
                                 horizontal-stretch: 1;
                                 enabled: root.groups.length > 0;
                                 model: root.groups;
@@ -558,8 +640,8 @@ export component MainWindow inherits Window {
                     if root.manage: VerticalLayout {
                         spacing: 10px;
                         Text { text: @tr("Saved devices"); font-size: 19px; font-weight: 700; color: Palette.foreground; }
-                        ComboBox {
-                            accessible-label: @tr("Saved device");
+                        WheelComboBox {
+                            label: @tr("Saved device");
                             enabled: root.saved.length > 0 && root.idle;
                             model: root.saved;
                             current-index <=> root.saved-index;
@@ -654,7 +736,7 @@ export component MainWindow inherits Window {
                                 CheckBox {
                                     text: @tr("Live send");
                                     checked <=> root.live-control;
-                                    toggled => { root.toggle-live(self.checked); }
+                                    toggled => { if !self.checked { root.cancel-live(); } root.toggle-live(self.checked); }
                                 }
                                 Button { text: @tr("On"); enabled: root.live; clicked => { root.power(true); } }
                                 Button { text: @tr("Off"); enabled: root.live; clicked => { root.power(false); } }
@@ -685,9 +767,13 @@ export component MainWindow inherits Window {
                                     Rectangle {
                                         height: 24px;
                                         Rectangle { y: 8px; height: 8px; border-radius: 4px; background: @linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
-                                        in property <float> angle-value: root.hue;
-                                        changed angle-value => {hue-bar.value=self.angle-value;}
-                                        hue-bar := Slider { accessible-label: @tr("Hue"); maximum: 359; step: 1; value: root.hue; changed(v) => { root.pick-hsv(v,root.sat,root.val); } }
+                                        WheelSlider {
+                                            width: 100%; height: 100%;
+                                            description: @tr("Hue");
+                                            limit: 359;
+                                            level: root.hue;
+                                            edit(v) => { root.pick-hsv(v, root.sat, root.val); }
+                                        }
                                     }
                                     HorizontalLayout {
                                         spacing: 8px;
@@ -754,7 +840,14 @@ export component MainWindow inherits Window {
                                 }
                                 if root.family != "": HorizontalLayout {
                                     spacing: 10px;
-                                    ComboBox { accessible-label: @tr("Catalogue"); horizontal-stretch: 1; model: root.effects; current-index <=> root.effect-index; enabled: root.effects.length > 0; }
+                                    WheelComboBox {
+                                        label: @tr("Catalogue");
+                                        horizontal-stretch: 1;
+                                        model: root.effects;
+                                        current-index <=> root.effect-index;
+                                        enabled: root.effects.length > 0;
+                                        selected(value) => { root.live-adjust(Adjustment.effect, 0); }
+                                    }
                                     RowText { text: root.effects.length == 0 ? @tr("No results") : @tr("Results  ") + root.effects.length; }
                                     Button { text: @tr("Run"); enabled: root.live && root.effects.length > 0; clicked => {root.adjust(Adjustment.effect,0);} }
                                 }
@@ -775,12 +868,12 @@ export component MainWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 10px;
-                                    Channel { label: "%"; description: @tr("Microphone sensitivity"); tint: #00b3ac; level: root.sensitivity; edit(v) => {root.sensitivity = v;} active: root.live; limit: 100; }
+                                    Channel { label: "%"; description: @tr("Microphone sensitivity"); tint: #00b3ac; level: root.sensitivity; edit(v) => {root.sensitivity = v; root.live-adjust(Adjustment.sensitivity, v);} active: root.live; limit: 100; }
                                     Button { text: @tr("Send sensitivity"); enabled: root.live; clicked => {root.adjust(Adjustment.sensitivity,round(root.sensitivity));} }
                                 }
                                 if root.family != "": HorizontalLayout {
                                     spacing: 10px;
-                                    Channel { label: "EQ"; tint: #ba8bff; level: root.eq; edit(v) => {root.eq = v;} active: root.live; }
+                                    Channel { label: "EQ"; tint: #ba8bff; level: root.eq; wheel-step: 1; edit(v) => {root.eq = v; root.live-adjust(Adjustment.eq, v);} active: root.live; }
                                     Button { text: @tr("Send EQ mode"); enabled: root.live; clicked => {root.adjust(Adjustment.eq,round(root.eq));} }
                                 }
                             }
@@ -793,9 +886,9 @@ export component MainWindow inherits Window {
                             if root.live || root.sleep-active: HorizontalLayout {
                                 spacing: 8px;
                                 RowText { text: @tr("Sleep timer"); }
-                                ComboBox {
+                                WheelComboBox {
                                     width: 110px;
-                                    accessible-label: @tr("Sleep timer duration");
+                                    label: @tr("Sleep timer duration");
                                     enabled: root.live && !root.sleep-active;
                                     model: ["15 min", "30 min", "60 min", "90 min"];
                                     current-index <=> root.sleep-index;
@@ -830,8 +923,8 @@ export component MainWindow inherits Window {
                             Text { text: @tr("Bluetooth adapter"); font-weight: 600; color: Palette.foreground; }
                             HorizontalLayout {
                                 spacing: 8px;
-                                ComboBox {
-                                    accessible-label: @tr("Bluetooth adapter");
+                                WheelComboBox {
+                                    label: @tr("Bluetooth adapter");
                                     horizontal-stretch: 1;
                                     enabled: root.idle && root.adapters.length > 0;
                                     model: root.adapters;
@@ -865,15 +958,15 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 8px;
                                 Text { text: @tr("On lock:"); color: Palette.foreground; vertical-alignment: center; }
-                                ComboBox {
-                                    accessible-label: @tr("Action on screen lock");
+                                WheelComboBox {
+                                    label: @tr("Action on screen lock");
                                     model: [@tr("Do nothing"), @tr("Power off all"), @tr("Power on all")];
                                     current-index <=> root.lock-hook-index;
                                     selected(value) => { root.change-lock-hook(self.current-index); }
                                 }
                                 Text { text: @tr("On suspend:"); color: Palette.foreground; vertical-alignment: center; }
-                                ComboBox {
-                                    accessible-label: @tr("Action on suspend");
+                                WheelComboBox {
+                                    label: @tr("Action on suspend");
                                     model: [@tr("Do nothing"), @tr("Power off all"), @tr("Power on all")];
                                     current-index <=> root.suspend-hook-index;
                                     selected(value) => { root.change-suspend-hook(self.current-index); }
@@ -897,7 +990,7 @@ export component MainWindow inherits Window {
                             LineEdit { accessible-label: @tr("Source code URL"); read-only: true; text: root.source; }
                             Button { text: @tr("Open source code"); clicked => {root.open-source();} }
                         }
-                        docs := ComboBox { accessible-label: @tr("Select document"); model: root.documents; }
+                        docs := WheelComboBox { label: @tr("Select document"); model: root.documents; }
                         TextEdit { accessible-label: @tr("Licence text"); height: clamp(root.height - 420px, 210px, 800px); read-only: true; text: root.document(docs.current-index); }
                         Button { text: @tr("Back to controls"); clicked => {root.page=0;} }
                     }

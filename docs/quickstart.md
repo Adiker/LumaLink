@@ -56,7 +56,7 @@ adaptera sprawdź, [jak ponownie powiązać urządzenie](configuration.md).
 | Brak adaptera | Sprawdź zasilanie radia i uprawnienia systemowe. Zamknij inne programy BLE. |
 | Brak wyniku | Przybliż adapter do taśmy, odsuń od przewodów USB 3, rozłącz telefon i powtórz skan. |
 | Zapisana taśma wymaga powiązania | Porównaj fizyczne urządzenie i wykonaj [ponowne powiązanie](configuration.md). |
-| Niezgodny profil | Wymagana jest zapisywalna FFF3 w FFF0. Podobna nazwa nie gwarantuje zgodności. |
+| Niezgodny profil | Sprawdź parę usługi i zapisywalnej charakterystyki w [tabeli profili](../README.pl.md). Podobna nazwa nie gwarantuje zgodności. |
 | Timeout lub zerwanie | Sprawdź zasilanie, ponów skan i połączenie. Sprawdź światło przed ponowieniem polecenia. |
 | Brak efektu w grupie | Wybierz urządzenia jednej rodziny. MELK i Lotus mają różne katalogi. |
 | AppImage bez FUSE | Uruchom plik z opcją `--appimage-extract-and-run`. |
@@ -72,3 +72,10 @@ pobierz archiwum `lumalink-<wersja>.tar.gz` z zależnościami oraz `SHA256SUMS`.
 Sprawdź sumę archiwum przed rozpakowaniem. Dla AppImage dostępne są też
 źródła środowiska uruchomieniowego w pliku z końcówką `-appimage-runtime-sources.tar.gz`.
 [Instrukcja budowania](building.md) opisuje wymagane narzędzia.
+
+## Sterowanie kółkiem
+
+Kółko zmienia suwak o 5 jednostek, EQ o 1, a listę o jedną pozycję.
+**Wysyłaj na żywo** obejmuje efekty, sceny sprzętowe i suwaki mikrofonu.
+Mikrofon włączasz i wyłączasz przyciskami. Wyłącz tryb na żywo przed
+przeglądaniem efektów bez wysyłania. [Ograniczenia LEDnetWF](lednetwf.md).

@@ -1194,6 +1194,16 @@ mod tests {
         .unwrap_err();
         assert!(err_wf_white.contains("lednetwf"));
         assert!(err_wf_white.contains("White"));
+        let err = resolve_targets(
+            &cfg,
+            &TargetSelector::Device("Pokoj".into()),
+            Look {
+                brightness: Some(Percent::FULL),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("lednetwf") && err.contains("Brightness"));
 
         // Lotus supports White and CT.
         assert!(

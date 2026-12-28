@@ -222,6 +222,206 @@ async fn bad_gatt_and_radio_loss_return_to_idle_without_writing() {
     }
 }
 
+fn check_wheel_and_live_effects() {
+    use lumalink::{
+        model::{Command, EffectKind, Mode},
+        protocol::fff0,
+    };
+    use slint::LogicalPosition;
+    use slint::platform::WindowEvent;
+    use std::{cell::Cell, rc::Rc};
+
+    let ui = MainWindow::new().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _manual = panel::bind(&ui, move |r| tx.send(r).unwrap());
+    let theme_changes = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let tc = theme_changes.clone();
+    ui.on_change_theme(move |idx| tc.borrow_mut().push(idx));
+
+    panel::profile(&ui, fff0::profile("MELK-OA21 A1").as_ref());
+    ui.set_ready(true);
+    ui.set_tab(2);
+    ui.show().unwrap();
+
+    let step = Rc::new(Cell::new(0u8));
+    let state = step.clone();
+    let weak = ui.as_weak();
+    let tc = theme_changes.clone();
+    let timer = slint::Timer::default();
+    // A cold GL context or Wayland configure can outlast the first timer
+    // period. Give the event loop a layout pass and wait for actual replies.
+    let mut first_tick = true;
+    let started = std::time::Instant::now();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(120),
+        move || {
+            let ui = weak.unwrap();
+            assert!(started.elapsed() < Duration::from_secs(12), "stuck at step {}", state.get());
+            if first_tick {
+                first_tick = false;
+                return;
+            }
+            let reply = if matches!(state.get(), 1 | 2 | 4) {
+                let Ok(request) = rx.try_recv() else { return };
+                Some(request)
+            } else {
+                None
+            };
+            match state.get() {
+                0 => {
+                    let size = ui.window().size();
+                    let scale = ui.window().scale_factor();
+                    let logical_w = size.width as f32 / scale;
+                    // Theme WheelComboBox sits at the right edge of the top bar.
+                    let theme_pos = LogicalPosition::new(logical_w - 100.0, 48.0);
+                    assert_eq!(ui.get_theme_index(), 0);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+                    assert_eq!(ui.get_theme_index(), 1);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+                    assert_eq!(ui.get_theme_index(), 2);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: 60.0,
+                    });
+                    assert_eq!(ui.get_theme_index(), 1);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: 60.0,
+                    });
+                    // Extra scroll-up at index 0 must clamp without firing selected again.
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: theme_pos,
+                        delta_x: 0.0,
+                        delta_y: 60.0,
+                    });
+                    assert_eq!(ui.get_theme_index(), 0);
+                    assert_eq!(*tc.borrow(), vec![1, 2, 1, 0]);
+
+                    // Scroll the Brightness Channel slider: wheel up increases (+5), wheel down decreases (-5).
+                    assert_eq!(ui.get_light(), 50.0);
+                    let brightness_pos = LogicalPosition::new(300.0, 372.0);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: brightness_pos,
+                        delta_x: 0.0,
+                        delta_y: 60.0,
+                    });
+                    assert_eq!(ui.get_light(), 55.0);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: brightness_pos,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+                    assert_eq!(ui.get_light(), 50.0);
+
+                    for (start, delta_y, expected) in [(98., 60., 100.), (2., -60., 0.), (0., -60., 0.), (50., 0., 50.)] {
+                        ui.set_light(start);
+                        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                            position: brightness_pos,
+                            delta_x: 0.0,
+                            delta_y,
+                        });
+                        assert_eq!(ui.get_light(), expected);
+                    }
+
+                    // Scroll the Catalogue WheelComboBox inside ScrollView with live_control on:
+                    // it should advance effect_index and send the effect without clicking Run.
+                    ui.set_live_control(true);
+                    assert_eq!(ui.get_effect_index(), 0);
+                    let catalogue_pos = LogicalPosition::new(200.0, 273.0);
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: catalogue_pos,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+                    assert_eq!(ui.get_effect_index(), 1);
+                }
+                1 => {
+                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) =
+                        reply.unwrap()
+                    else {
+                        panic!("expected live Effect command");
+                    };
+                    assert_eq!(key.kind, EffectKind::Effect);
+                    assert!(rx.try_recv().is_err());
+
+                    // Built-in scenes also work live.
+                    ui.set_scenes(true);
+                    ui.invoke_filter();
+                    ui.set_effect_index(1);
+                    ui.invoke_live_adjust(crate::Adjustment::Effect, 0);
+                }
+                2 => {
+                    let Request::Send(Command::Mode(Mode::Effect { key, speed: None })) = reply.unwrap()
+                    else {
+                        panic!("expected live HardwareScene command");
+                    };
+                    assert_eq!(key.kind, EffectKind::HardwareScene);
+                    assert!(rx.try_recv().is_err());
+
+                    // Turning live_control off suppresses live effect sends.
+                    ui.set_live_control(false);
+                    ui.set_effect_index(3);
+                    ui.invoke_live_adjust(crate::Adjustment::Effect, 0);
+                }
+                3 => {
+                    assert!(rx.try_recv().is_err());
+                    ui.set_live_control(true);
+                    use crate::Adjustment::*;
+                    for i in 0..=255 {
+                        ui.invoke_live_adjust(Eq, i);
+                        ui.invoke_live_adjust(Sensitivity, i);
+                    }
+                    ui.invoke_live_adjust(Eq, 256);
+                    ui.invoke_live_adjust(Eq, -1);
+                    ui.invoke_live_adjust(Sensitivity, -1);
+                    ui.invoke_live_adjust(Mic, 1);
+                }
+                4 => {
+                    // Sensitivity stops at 100 while EQ continues to 255.
+                    assert!(matches!(
+                        reply,
+                        Some(Request::Send(Command::Sensitivity(p))) if p.value() == 100
+                    ));
+                    let Request::Send(Command::Mode(Mode::Effect { key, .. })) =
+                        rx.try_recv().unwrap()
+                    else {
+                        panic!("missing EQ");
+                    };
+                    assert_eq!((key.kind, key.id), (EffectKind::Sound, 255));
+                    assert!(rx.try_recv().is_err());
+                    ui.invoke_live_adjust(crate::Adjustment::Speed, 50);
+                    ui.invoke_adjust(crate::Adjustment::Speed, 60);
+                    assert!(matches!(rx.try_recv(), Ok(Request::Send(Command::Speed(p))) if p.value() == 60));
+                    ui.invoke_live_adjust(crate::Adjustment::Eq, 1);
+                    panel::profile(&ui, fff0::profile("ELK-X").as_ref());
+                    ui.set_effect_index(-1);
+                    ui.invoke_live_adjust(crate::Adjustment::Effect, 0);
+                }
+                5 => {
+                    assert!(rx.try_recv().is_err());
+                    let _ = ui.hide();
+                    slint::quit_event_loop().unwrap();
+                }
+                _ => return,
+            }
+            state.set(state.get() + 1);
+        },
+    );
+    slint::run_event_loop().unwrap();
+    assert_eq!(step.get(), 6);
+}
+
 #[test]
 #[ignore = "requires a desktop or Xvfb"]
 fn slint_callbacks_drive_the_simulated_controller() {
@@ -232,6 +432,7 @@ fn slint_callbacks_drive_the_simulated_controller() {
         .select()
         .unwrap();
     panel::tests::check_callbacks();
+    check_wheel_and_live_effects();
     check_group_window();
     let ui = MainWindow::new().unwrap();
     let trace = Trace::new();
@@ -296,7 +497,12 @@ fn slint_callbacks_drive_the_simulated_controller() {
                         ui.get_documents().row_data(2).unwrap(),
                         "Authors and changes"
                     );
-                    ui.invoke_brightness(25);
+                    // A burst goes through the real UI timer, worker and MockLink.
+                    // verify() must still see exactly one brightness frame.
+                    ui.set_live_control(true);
+                    for i in 0..=100 {
+                        ui.invoke_live_brightness((i + 26) % 101);
+                    }
                 }
                 5 if ui.get_status() == "Sent brightness 25%." => ui.invoke_power(false),
                 6 if ui.get_status().contains("power off") => ui.invoke_stop(),

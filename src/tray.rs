@@ -3,6 +3,8 @@
 use std::sync::{Arc, RwLock};
 
 pub const MAX_TRAY_SCENES: usize = 16;
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+const TRAY_TOOLTIP: &str = "LumaLink";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrayAction {
@@ -142,9 +144,21 @@ mod platform {
     const MENU_SCENES: i32 = 11;
     const MENU_SCENE_BASE: i32 = 1000;
 
+    type IconPixmap = (i32, i32, Vec<u8>);
+    pub(super) type ToolTip = (String, Vec<IconPixmap>, String, String);
+
+    pub(super) fn tooltip_payload() -> ToolTip {
+        (
+            String::new(),
+            Vec::new(),
+            super::TRAY_TOOLTIP.to_string(),
+            String::new(),
+        )
+    }
+
     struct StatusNotifierItem {
         callback: Callback,
-        pixmap: (i32, i32, Vec<u8>),
+        pixmap: IconPixmap,
     }
 
     #[interface(name = "org.kde.StatusNotifierItem")]
@@ -180,8 +194,13 @@ mod platform {
         }
 
         #[zbus(property)]
-        fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
+        fn icon_pixmap(&self) -> Vec<IconPixmap> {
             vec![self.pixmap.clone()]
+        }
+
+        #[zbus(property)]
+        fn tool_tip(&self) -> ToolTip {
+            tooltip_payload()
         }
 
         #[zbus(property)]
@@ -1014,7 +1033,7 @@ mod platform {
                     SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
 
                     let mut tip = [0u16; 128];
-                    for (slot, ch) in tip.iter_mut().zip("LumaLink".encode_utf16()) {
+                    for (slot, ch) in tip.iter_mut().zip(super::TRAY_TOOLTIP.encode_utf16()) {
                         *slot = ch;
                     }
                     let (h_icon, owned_icon) = create_brand_icon();
@@ -1124,5 +1143,18 @@ mod tests {
         s.scenes.truncate(MAX_TRAY_SCENES);
         assert_eq!(s.scenes.len(), MAX_TRAY_SCENES);
         assert!(s.sleep_active);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn status_notifier_tooltip_exposes_lumalink() {
+        use zbus::zvariant::Type;
+
+        let tip = super::platform::tooltip_payload();
+        assert_eq!(
+            <super::platform::ToolTip as Type>::SIGNATURE.to_string(),
+            "(sa(iiay)ss)"
+        );
+        assert_eq!(tip.2, "LumaLink");
     }
 }

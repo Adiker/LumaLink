@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from verify import manifest, sections
+from verify import manifest, runtime_sources, sections
 
 
 class Verify(unittest.TestCase):
@@ -16,6 +16,15 @@ class Verify(unittest.TestCase):
         self.payload.write_bytes(b'abc')
         self.sums = self.root/'SHA256SUMS'
         self.sums.write_text(hashlib.sha256(b'abc').hexdigest()+' *package\n')
+
+    def test_runtime_pins_with_mirrors(self):
+        script = Path(__file__).with_name('runtime-sources.sh').read_text()
+        entries = runtime_sources(script)
+        self.assertIn('musl-1.2.5.tar.gz', dict(entries))
+        name, digest = entries[0]
+        for invalid in [script.replace(digest, digest[:-1]), script.replace(name, entries[1][0])]:
+            with self.assertRaises(ValueError):
+                runtime_sources(invalid)
 
     def test_hash_and_payload(self):
         manifest(self.root)
