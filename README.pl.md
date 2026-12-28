@@ -31,7 +31,7 @@ Przełącznik języka i motyw OLED są dostępne od wersji 0.2.0.
 - **Efekty** — wyszukaj efekt po nazwie lub numerze, ustaw szybkość albo włącz reakcję światła na dźwięk z mikrofonu kontrolera.
 - **Grupy** — zaznacz kilka taśm i wyślij do nich to samo polecenie. Panel pokaże funkcje wspólne dla całego wyboru.
 - **Sceny lokalne** — jednym kliknięciem przyciemnij lampę na biurku, wyłącz oświetlenie półki i uruchom efekt za monitorem. LumaLink zapisuje urządzenia, grupy i sceny na komputerze oraz obsługuje eksport i import kopii JSON.
-- **Automatyzacja i zasobnik** — ustaw wyłącznik czasowy, minimalizuj okno do zasobnika systemowego (lub uruchom w tle przez `--tray`) oraz steruj światłami ze skryptów i skrótów przez lekki CLI (`lumalink ctl`).
+- **Automatyzacja i zasobnik** — skonfiguruj harmonogramy offline (godzinowe i słoneczne NOAA z obsługą zmiany czasu DST), reakcje na blokadę, odblokowanie i uśpienie systemu (w tym sceny lokalne), wyłącznik czasowy, zasobnik systemowy (`--tray` z pojedynczą instancją) oraz lekkie CLI (`lumalink ctl`).
 
 ## Zgodne kontrolery
 

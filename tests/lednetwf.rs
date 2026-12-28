@@ -716,3 +716,111 @@ fn full_name_and_model_specific_controls() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn lednetwf_notification_readback_and_on_demand_state_query() {
+    let enc = protocol::encoder(Driver::LednetWf, "LEDnetWF010033C5C1F6").unwrap();
+    let q = enc.state_query_frame().expect("lednetwf supports query");
+    verify_transport_frame(q.as_slice(), 0, &[0x81, 0x8A, 0x8B, 0x96]);
+
+    // Build a valid 14-byte 0x81 status payload: power ON, static RGB (#112233).
+    let mut raw = [
+        0x81, 0x33, 0x23, 0x61, 0x00, 0x10, 0x11, 0x22, 0x33, 0x00, 0x01, 0x00, 0x00, 0x00,
+    ];
+    raw[13] = raw[..13].iter().fold(0u8, |a, &b| a.wrapping_add(b));
+    let mut wrapped = vec![0x00, 0x01, 0x80, 0x00, 0x00, 14, 15, 0x0B];
+    wrapped.extend_from_slice(&raw);
+
+    let notify_attr = Attribute {
+        service: SERVICE,
+        characteristic: NOTIFY_CHAR,
+    };
+    let parsed = enc
+        .parse_notification(notify_attr, &wrapped)
+        .expect("valid wrapped notification");
+    assert_eq!(parsed.power, Some(true));
+    assert_eq!(
+        parsed.mode,
+        Some(Mode::Rgb(Rgb {
+            red: 0x11,
+            green: 0x22,
+            blue: 0x33,
+        }))
+    );
+    // Raw 14-byte packet is also accepted, whereas corrupted checksum is rejected.
+    assert_eq!(enc.parse_notification(notify_attr, &raw), Some(parsed));
+    let mut bad = raw;
+    bad[13] ^= 0xFF;
+    assert_eq!(enc.parse_notification(notify_attr, &bad), None);
+
+    // Full session: passive notification updates reported state without speculative writes,
+    // and request_state() dispatches the read-only query frame on demand.
+    let trace = Trace::new();
+    let c = candidate(Some("LEDnetWF010033C5C1F6"), None);
+    let gatt = vec![Service {
+        uuid: SERVICE,
+        characteristics: vec![
+            Characteristic {
+                uuid: WRITE_CHAR,
+                write: true,
+                write_without_response: true,
+                notify: false,
+            },
+            Characteristic {
+                uuid: NOTIFY_CHAR,
+                write: false,
+                write_without_response: false,
+                notify: true,
+            },
+        ],
+    }];
+    let steps = [
+        Phase::Connect,
+        Phase::Discover,
+        Phase::Subscribe,
+        Phase::Write,
+        Phase::Disconnect,
+    ]
+    .into_iter()
+    .map(|p| Step(p, Duration::ZERO, Ok(())));
+    let mut link = MockLink::new(trace.clone(), c.binding.clone(), gatt, steps);
+    link.notifications
+        .push_back((Duration::from_millis(5), wrapped));
+
+    let (session, worker) =
+        Session::spawn(DeviceId(NonZeroU128::new(52).unwrap()), c, link).unwrap();
+    let mut updates = session.observe();
+    session.connect().unwrap();
+    while updates.latest().state != SessionState::Ready {
+        updates.changed().await.unwrap();
+    }
+    assert!(updates.latest().can_query_state);
+    // Wait for passive notification to populate `reported`.
+    while updates.latest().reported.is_none() {
+        updates.changed().await.unwrap();
+    }
+    assert_eq!(updates.latest().reported.unwrap().look, parsed);
+    assert!(
+        !trace
+            .snapshot()
+            .iter()
+            .any(|r| matches!(r.action, Action::Write(..))),
+        "passive readback must not write before request_state()"
+    );
+
+    session.request_state().unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    session.close();
+    worker.await.unwrap();
+
+    let writes: Vec<Vec<u8>> = trace
+        .snapshot()
+        .into_iter()
+        .filter_map(|r| match r.action {
+            Action::Write(_, bytes, _) => Some(bytes),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(writes.len(), 1);
+    verify_transport_frame(&writes[0], 0, &[0x81, 0x8A, 0x8B, 0x96]);
+}

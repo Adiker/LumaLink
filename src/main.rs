@@ -54,6 +54,26 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
 
+    let arg1 = std::env::args_os().nth(1);
+    let is_special_mode = matches!(
+        arg1.as_deref().and_then(|s| s.to_str()),
+        Some("--probe" | "--budget" | "--budget-start")
+    );
+    let start_in_tray_arg = std::env::args_os().any(|a| a == "--tray");
+    if !is_special_mode {
+        let probe_req = if start_in_tray_arg {
+            ipc::IpcRequest::Ping
+        } else {
+            ipc::IpcRequest::ShowWindow
+        };
+        if matches!(
+            ipc::try_send(&probe_req),
+            Some(Ok(ipc::IpcResponse::Ok { .. }))
+        ) {
+            return Ok(());
+        }
+    }
+
     #[cfg(feature = "budget")]
     let start = std::time::Instant::now();
     slint::BackendSelector::new()
@@ -182,6 +202,7 @@ fn run_window(
         ui.set_notice(msg.into());
     });
     let tray_slot: Arc<Mutex<Option<tray::Tray>>> = Arc::new(Mutex::new(None));
+    let last_reported: Arc<Mutex<Option<lumalink::model::Look>>> = Arc::new(Mutex::new(None));
     let window_visible = Arc::new(AtomicBool::new(true));
     let quitting = Arc::new(AtomicBool::new(false));
     let is_budget = std::env::args_os().nth(1).as_deref() == Some("--budget".as_ref());
@@ -307,15 +328,26 @@ fn run_window(
         let shared = library.clone();
         let weak = ui.as_weak();
         let tray_slot = tray_slot.clone();
+        let reported_slot = last_reported.clone();
         ui.on_change_language(move |index| {
             let ui = weak.unwrap();
             shared.lock().unwrap().apply_language(&ui, index);
+            ui.set_reported_state(
+                (*reported_slot.lock().unwrap())
+                    .map(panel::describe_reported)
+                    .unwrap_or_default()
+                    .into(),
+            );
             if let Some(t) = tray_slot.lock().unwrap().as_ref() {
                 t.refresh_labels();
             }
         });
     }
     let schedule_notify = Arc::new(tokio::sync::Notify::new());
+    library
+        .lock()
+        .unwrap()
+        .set_schedule_notify(schedule_notify.clone());
     {
         let shared = library.clone();
         let weak = ui.as_weak();
@@ -372,22 +404,6 @@ fn run_window(
         });
     }
     {
-        let shared = library.clone();
-        let weak = ui.as_weak();
-        ui.on_change_lock_hook(move |index| {
-            let ui = weak.unwrap();
-            shared.lock().unwrap().set_lock_hook(&ui, index);
-        });
-    }
-    {
-        let shared = library.clone();
-        let weak = ui.as_weak();
-        ui.on_change_suspend_hook(move |index| {
-            let ui = weak.unwrap();
-            shared.lock().unwrap().set_suspend_hook(&ui, index);
-        });
-    }
-    {
         let weak = ui.as_weak();
         let vis = window_visible.clone();
         ui.on_hide_to_tray(move || {
@@ -440,7 +456,12 @@ fn run_window(
     } else {
         let lib_desk = library.clone();
         let tx_desk = tx.downgrade();
+        let sched_desk = schedule_notify.clone();
         Some(desktop::Watcher::start(runtime.handle(), move |event| {
+            if event == desktop::DesktopEvent::Resume {
+                sched_desk.notify_one();
+                return;
+            }
             let action = {
                 let lib = lib_desk.lock().unwrap();
                 let (hooks, _, _) = lib.automation_snapshot();
@@ -448,6 +469,7 @@ fn run_window(
                     desktop::DesktopEvent::Lock => hooks.on_lock,
                     desktop::DesktopEvent::Unlock => hooks.on_unlock,
                     desktop::DesktopEvent::Suspend => hooks.on_suspend,
+                    desktop::DesktopEvent::Resume => None,
                 }
             };
             if let Some(act) = action
@@ -467,11 +489,12 @@ fn run_window(
         let tx_sched = tx.downgrade();
         let notify = schedule_notify.clone();
         runtime.handle().spawn(async move {
+            const MAX_SLEEP: std::time::Duration = std::time::Duration::from_secs(3600);
             loop {
                 let next = {
                     let lib = lib_sched.lock().unwrap();
                     let (_, rules, location) = lib.automation_snapshot();
-                    scheduler::next_event(scheduler::local_now(), &rules, location)
+                    scheduler::next_event_system(&rules, location)
                 };
                 match next {
                     None => {
@@ -482,11 +505,17 @@ fn run_window(
                         }
                     }
                     Some(ev) => {
+                        let chunk = ev.wait.min(MAX_SLEEP);
+                        let is_final = ev.wait <= MAX_SLEEP;
                         tokio::select! {
                             biased;
                             _ = &mut stop_rx => break,
                             _ = notify.notified() => continue,
-                            _ = tokio::time::sleep(ev.wait) => {
+                            _ = tokio::time::sleep(chunk) => {
+                                if !is_final {
+                                    // Re-evaluate against host clock/timezone in case TZ changed.
+                                    continue;
+                                }
                                 if let Some(plays) = lib_sched.lock().unwrap().prepare_automation_action(ev.action)
                                     && let Some(tx) = tx_sched.upgrade()
                                 {
@@ -506,14 +535,25 @@ fn run_window(
         Some(stop_tx)
     };
 
+    {
+        let weak = ui.as_weak();
+        let reported_slot = last_reported.clone();
+        ui.on_apply_reported_state(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some(look) = *reported_slot.lock().unwrap() {
+                panel::apply_reported(&ui, look);
+            }
+        });
+    }
     let tray_updates = tray_slot.clone();
+    let reported_updates = last_reported.clone();
     let worker = std::thread::Builder::new()
         .name("lumalink-ble".into())
         .spawn(move || {
             runtime.block_on(control::run(
                 backend,
                 rx,
-                updates(handle, library, history, tray_updates),
+                updates(handle, library, history, tray_updates, reported_updates),
             ));
         })
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
@@ -549,7 +589,10 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
         };
         let transition = !matches!(
             request,
-            Request::Send(_) | Request::SetAdapter(_) | Request::SetSleepTimer(_)
+            Request::Send(_)
+                | Request::SetAdapter(_)
+                | Request::SetSleepTimer(_)
+                | Request::QueryState
         );
         let request = match request {
             Request::Send(command) if ui.get_multi() => {
@@ -669,6 +712,8 @@ fn bind(ui: &MainWindow, tx: &mpsc::Sender<Request>, library: library::Shared) {
         }
     });
     let f = send.clone();
+    ui.on_query_state(move || f(Request::QueryState));
+    let f = send.clone();
     ui.on_stop(move || f(Request::Stop));
     let f = manual.clone();
     ui.on_power(move |on| f(Command::Power(on)));
@@ -715,6 +760,7 @@ fn updates(
     library: library::Shared,
     history: Arc<Mutex<std::collections::VecDeque<String>>>,
     tray_slot: Arc<Mutex<Option<tray::Tray>>>,
+    last_reported: Arc<Mutex<Option<lumalink::model::Look>>>,
 ) -> impl FnMut(View) {
     let pending = Arc::new(Mutex::new(None));
     move |view| {
@@ -732,8 +778,17 @@ fn updates(
         let history = history.clone();
         let library = library.clone();
         let tray_slot = tray_slot.clone();
+        let last_reported = last_reported.clone();
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let view = slot.lock().unwrap().take().unwrap();
+            *last_reported.lock().unwrap() = view.reported;
+            ui.set_can_query_state(view.can_query_state);
+            ui.set_reported_state(
+                view.reported
+                    .map(panel::describe_reported)
+                    .unwrap_or_default()
+                    .into(),
+            );
             let scenes_list = {
                 let mut lib = library.lock().unwrap();
                 lib.scan(&ui, view.devices);
@@ -823,10 +878,11 @@ fn handle_ipc_request(
             let weak_cb = weak.clone();
             let vis_cb = window_visible.clone();
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = weak_cb.upgrade()
-                    && ui.show().is_ok()
-                {
-                    vis_cb.store(true, Ordering::Relaxed);
+                if let Some(ui) = weak_cb.upgrade() {
+                    ui.window().set_minimized(false);
+                    if ui.show().is_ok() {
+                        vis_cb.store(true, Ordering::Relaxed);
+                    }
                 }
             });
             let _ = reply.send(IpcResponse::ok("Window shown.", None));

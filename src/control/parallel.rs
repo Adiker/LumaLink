@@ -31,6 +31,7 @@ impl Lane {
             state: State::Idle,
             message: String::new(),
             values: Values::default(),
+            reported: None,
         };
         Self {
             target,
@@ -59,7 +60,10 @@ impl Lane {
         self.finish_waiting(Outcome::Cancelled);
     }
 }
-struct Ready(DeviceId, Arc<Session>, Candidate);
+enum LaneEvent {
+    Ready(DeviceId, Arc<Session>, Candidate),
+    Reported(DeviceId, lumalink::model::Look),
+}
 
 struct DriveSpec {
     target: Target,
@@ -73,7 +77,7 @@ async fn drive(
     spec: DriveSpec,
     discovery: Discovery,
     mut stop: watch::Receiver<bool>,
-    ready: mpsc::UnboundedSender<Ready>,
+    events: mpsc::UnboundedSender<LaneEvent>,
 ) -> Result<()> {
     let DriveSpec {
         target,
@@ -115,6 +119,8 @@ async fn drive(
     let session = Arc::new(session);
     let mut changes = session.observe();
     let generation = session.connect()?;
+    let mut sent_ready = false;
+    let mut last_reported = None;
     let error = loop {
         tokio::select! {
             biased;
@@ -124,7 +130,18 @@ async fn drive(
                 let Some(status)=status else{break Error::Disconnected};
                 match status.state{
                     SessionState::Offline=>break status.error.unwrap_or(Error::Disconnected),
-                    SessionState::Ready=>{let _=ready.send(Ready(target.id,session.clone(),c.clone()));}
+                    SessionState::Ready=>{
+                        if !sent_ready {
+                            sent_ready = true;
+                            let _ = events.send(LaneEvent::Ready(target.id, session.clone(), c.clone()));
+                        }
+                        if status.reported != last_reported {
+                            last_reported = status.reported;
+                            if let Some(stamped) = status.reported {
+                                let _ = events.send(LaneEvent::Reported(target.id, stamped.look));
+                            }
+                        }
+                    }
                     _=>{}
                 }
             }
@@ -442,6 +459,29 @@ pub(super) async fn run(
                         crate::i18n::text("Anulowano wyłącznik czasowy.", "Sleep timer cancelled.")
                             .into();
                 }
+                Request::QueryState => {
+                    let mut queried = false;
+                    for lane in &lanes {
+                        if let Some(session) = &lane.session
+                            && session.request_state().is_ok()
+                        {
+                            queried = true;
+                        }
+                    }
+                    message = if queried {
+                        crate::i18n::text(
+                            "Wysłano zapytanie o stan kontrolera…",
+                            "Requested controller state…",
+                        )
+                        .into()
+                    } else {
+                        crate::i18n::text(
+                            "Ten kontroler nie obsługuje odczytu stanu.",
+                            "This controller does not support state readback.",
+                        )
+                        .into()
+                    };
+                }
                 Request::Ipc(cmd, reply) => match cmd {
                     IpcCommand::Status => {
                         let ready_count = lanes
@@ -458,6 +498,14 @@ pub(super) async fn run(
                             .filter_map(|l| l.session.as_ref().and_then(|s| s.status().gatt_target))
                             .next()
                             .map(protocol::GattTarget::label);
+                        let reported: Vec<_> = lanes
+                            .iter()
+                            .filter_map(|l| {
+                                l.report
+                                    .reported
+                                    .map(|look| reported_json(l.target.id, look))
+                            })
+                            .collect();
                         let _ = reply.send(crate::ipc::IpcResponse::ok(
                             state_str,
                             Some(serde_json::json!({
@@ -466,6 +514,7 @@ pub(super) async fn run(
                                 "total_devices": lanes.len(),
                                 "sleep_active": sleep_deadline.is_some(),
                                 "gatt_target": gatt_target,
+                                "reported": reported,
                             })),
                         ));
                     }
@@ -506,20 +555,20 @@ pub(super) async fn run(
                         targets,
                         default_on,
                     } => {
-                        let any_on = targets.iter().any(|(id, _, _)| {
-                            lanes
-                                .iter()
-                                .find(|l| l.target.id == *id)
-                                .and_then(|l| l.report.values.power())
-                                == Some(true)
-                        });
-                        let any_off = targets.iter().any(|(id, _, _)| {
-                            lanes
-                                .iter()
-                                .find(|l| l.target.id == *id)
-                                .and_then(|l| l.report.values.power())
-                                == Some(false)
-                        });
+                        let known_power = |id: DeviceId| {
+                            lanes.iter().find(|l| l.target.id == id).and_then(|l| {
+                                l.report
+                                    .reported
+                                    .and_then(|r| r.power)
+                                    .or_else(|| l.report.values.power())
+                            })
+                        };
+                        let any_on = targets
+                            .iter()
+                            .any(|(id, _, _)| known_power(*id) == Some(true));
+                        let any_off = targets
+                            .iter()
+                            .any(|(id, _, _)| known_power(*id) == Some(false));
                         let next = if any_on {
                             false
                         } else if any_off {
@@ -672,6 +721,14 @@ pub(super) async fn run(
                 .iter()
                 .filter_map(|l| l.session.as_ref().and_then(|s| s.status().gatt_target))
                 .next();
+            let can_query_state = lanes.iter().any(|l| {
+                l.session
+                    .as_ref()
+                    .is_some_and(|s| s.status().can_query_state)
+            });
+            let reported = single
+                .and_then(|id| lanes.iter().find(|l| l.target.id == id))
+                .and_then(|l| l.report.reported);
             show(View {
                 state,
                 devices: devices.clone(),
@@ -689,6 +746,8 @@ pub(super) async fn run(
                 adapters: None,
                 gatt_target,
                 sleep_active: sleep_deadline.is_some(),
+                reported,
+                can_query_state,
             });
         }
         let until = lanes
@@ -721,19 +780,33 @@ pub(super) async fn run(
                 let lane=lanes.iter_mut().find(|l|l.target.id==id).unwrap();
                 message=complete(lane,result,tickets.remove(&result.operation),cmd);
             }
-            Some(Ready(id,session,c))=ready.recv()=>{
-                let lane=lanes.iter_mut().find(|l|l.target.id==id).unwrap();
-                if session.status().state!=SessionState::Ready{continue;}
-                lane.target.profile = protocol::identify(&c).ok().map(|m| m.profile);
-                lane.target.candidate=Some(c);
-                lane.report.state=State::Ready;
-                lane.report.message=crate::i18n::text("Gotowe", "Ready").into();
-                message=crate::i18n::text("Połączono.", "Connected.").into();
-                for (cmd,end) in lane.deferred.drain(..){
-                    seq+=1;
-                    if let Ok(r)=session.try_send(OperationId(seq),cmd,end){receipts.push(receipt(id,r,Some(cmd)));}
+            Some(event)=ready.recv()=>{
+                match event {
+                    LaneEvent::Ready(id,session,c) => {
+                        let lane=lanes.iter_mut().find(|l|l.target.id==id).unwrap();
+                        if session.status().state!=SessionState::Ready{continue;}
+                        lane.target.profile = protocol::identify(&c).ok().map(|m| m.profile);
+                        lane.target.candidate=Some(c);
+                        lane.report.state=State::Ready;
+                        lane.report.message=crate::i18n::text("Gotowe", "Ready").into();
+                        message=crate::i18n::text("Połączono.", "Connected.").into();
+                        for (cmd,end) in lane.deferred.drain(..){
+                            seq+=1;
+                            if let Ok(r)=session.try_send(OperationId(seq),cmd,end){receipts.push(receipt(id,r,Some(cmd)));}
+                        }
+                        lane.session=Some(session);
+                    }
+                    LaneEvent::Reported(id, look) => {
+                        if let Some(lane) = lanes.iter_mut().find(|l| l.target.id == id) {
+                            lane.report.reported = Some(look);
+                            message = crate::i18n::text(
+                                "Odczytano stan z kontrolera.",
+                                "Read state from controller.",
+                            )
+                            .into();
+                        }
+                    }
                 }
-                lane.session=Some(session);
             }
             Some((i,e))=workers.next(),if !workers.is_empty()=>{
                 let lane=&mut lanes[i];
@@ -750,6 +823,7 @@ pub(super) async fn run(
                 if matches!(e,Error::PermissionDenied|Error::ProfileMismatch|Error::AdapterUnavailable){lane.blocked=Some(e);}
                 lane.report.state=State::Idle;
                 lane.report.values=Values::default();
+                lane.report.reported=None;
                 message=explain(e);
                 lane.report.message=message.clone();
             }
@@ -772,6 +846,8 @@ pub(super) async fn run(
         adapters: None,
         gatt_target: None,
         sleep_active: false,
+        reported: None,
+        can_query_state: false,
     });
     while let Some((id, Some(result), cmd)) = receipts.next().await {
         let lane = lanes.iter_mut().find(|l| l.target.id == id).unwrap();
@@ -784,4 +860,35 @@ pub(super) async fn run(
         crate::i18n::text("Rozłączono.", "Disconnected.").into(),
         false,
     )
+}
+
+fn reported_json(id: DeviceId, look: lumalink::model::Look) -> serde_json::Value {
+    let mode = match look.mode {
+        Some(Mode::Rgb(c)) => serde_json::json!({
+            "kind": "rgb",
+            "hex": format!("#{:02X}{:02X}{:02X}", c.red, c.green, c.blue),
+            "r": c.red,
+            "g": c.green,
+            "b": c.blue,
+        }),
+        Some(Mode::White(w)) => serde_json::json!({ "kind": "white", "level": w.value() }),
+        Some(Mode::Ct(m)) => serde_json::json!({ "kind": "ct", "warm": m.warm.value() }),
+        Some(Mode::Effect {
+            key,
+            speed,
+            brightness,
+        }) => serde_json::json!({
+            "kind": "effect",
+            "id": key.id,
+            "speed": speed.map(lumalink::model::Percent::value),
+            "brightness": brightness.map(lumalink::model::Percent::value),
+        }),
+        None => serde_json::Value::Null,
+    };
+    serde_json::json!({
+        "device_id": uuid::Uuid::from_u128(id.0.get()).to_string(),
+        "power": look.power,
+        "brightness": look.brightness.map(lumalink::model::Percent::value),
+        "mode": mode,
+    })
 }

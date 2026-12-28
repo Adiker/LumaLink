@@ -31,7 +31,7 @@ The language selector and OLED theme are available from version 0.2.0.
 - **Effects** — search by name or ID, set the speed or use the controller’s built-in microphone to react to sound.
 - **Groups** — select several strips and send the same command to all of them. The panel shows the controls they share.
 - **Local scenes** — dim the desk light, turn off the shelf and start an effect behind the monitor in one action. LumaLink saves devices, groups and scenes on your computer, with JSON backup and import.
-- **Automation and tray** — schedule a sleep timer, minimize to the system tray (or start hidden with `--tray`), and trigger lights or scenes from scripts and shortcuts via the headless CLI (`lumalink ctl`).
+- **Automation and tray** — configure offline schedules (fixed-time and NOAA sunrise/sunset with DST support), lock/unlock/suspend desktop hooks (including local scenes), a sleep timer, single-instance system tray mode (`--tray`), and headless CLI control (`lumalink ctl`).
 
 ## Compatible controllers
 

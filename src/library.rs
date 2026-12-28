@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod automation;
 mod local;
 use crate::{
     MainWindow,
@@ -30,6 +31,7 @@ pub struct Library {
     reports: Vec<control::Report>,
     scan: Arc<Vec<Candidate>>,
     adapters: Vec<AdapterInfo>,
+    schedule_notify: Option<Arc<tokio::sync::Notify>>,
     tx: mpsc::Sender<Job>,
 }
 
@@ -140,25 +142,19 @@ impl Library {
         }
     }
 
+    pub fn set_schedule_notify(&mut self, notify: Arc<tokio::sync::Notify>) {
+        self.schedule_notify = Some(notify);
+    }
+
+    pub(super) fn notify_scheduler(&self) {
+        if let Some(n) = &self.schedule_notify {
+            n.notify_one();
+        }
+    }
+
     pub fn set_autostart(&mut self, ui: &MainWindow, enabled: bool) {
         self.data.settings.autostart = enabled;
         ui.set_autostart(enabled);
-        if !ui.get_read_only() {
-            self.save(ui);
-        }
-    }
-
-    pub fn set_lock_hook(&mut self, ui: &MainWindow, index: i32) {
-        self.data.settings.desktop_hooks.on_lock = hook_from_index(index);
-        ui.set_lock_hook_index(index);
-        if !ui.get_read_only() {
-            self.save(ui);
-        }
-    }
-
-    pub fn set_suspend_hook(&mut self, ui: &MainWindow, index: i32) {
-        self.data.settings.desktop_hooks.on_suspend = hook_from_index(index);
-        ui.set_suspend_hook_index(index);
         if !ui.get_read_only() {
             self.save(ui);
         }
@@ -224,6 +220,7 @@ impl Library {
         self.render_reports(ui);
         self.editor.preview(ui, &self.data);
         self.render_playback(ui);
+        self.render_automation(ui, false);
         if !ui.get_read_only() && self.data.settings.language != language {
             self.data.settings.language = language;
             self.save(ui);
@@ -247,17 +244,15 @@ impl Library {
                 ui.set_live_control(self.data.settings.live_control);
                 ui.set_minimize_to_tray(self.data.settings.minimize_to_tray);
                 ui.set_autostart(self.data.settings.autostart);
-                ui.set_lock_hook_index(hook_to_index(self.data.settings.desktop_hooks.on_lock));
-                ui.set_suspend_hook_index(hook_to_index(
-                    self.data.settings.desktop_hooks.on_suspend,
-                ));
                 crate::panel::document_labels(ui);
                 self.render_recent(ui);
                 self.render_adapters(ui);
+                self.render_automation(ui, true);
                 let data = self.data.clone();
                 self.editor.load(ui, &data, 0);
                 self.refresh(ui);
                 self.rebuild(ui);
+                self.notify_scheduler();
                 self.save(ui);
                 ui.set_notice(
                     tr_format!("Zaimportowano konfigurację.", "Configuration imported.").into(),
@@ -760,8 +755,6 @@ pub fn start(
     ui.set_live_control(data.settings.live_control);
     ui.set_minimize_to_tray(data.settings.minimize_to_tray);
     ui.set_autostart(data.settings.autostart);
-    ui.set_lock_hook_index(hook_to_index(data.settings.desktop_hooks.on_lock));
-    ui.set_suspend_hook_index(hook_to_index(data.settings.desktop_hooks.on_suspend));
     ui.set_backup_path(
         config::default_backup_path()
             .to_string_lossy()
@@ -776,10 +769,12 @@ pub fn start(
         data,
         scan: Arc::default(),
         adapters: vec![],
+        schedule_notify: None,
         tx: tx.clone(),
     };
     library.render_recent(ui);
     library.render_adapters(ui);
+    library.render_automation(ui, true);
     library.editor.load(ui, &library.data, 0);
     library.refresh(ui);
     library.rebuild(ui);
@@ -932,6 +927,8 @@ pub fn start(
                 lib.rebuild(&ui);
                 let data = lib.data.clone();
                 lib.editor.load(&ui, &data, 0);
+                lib.render_automation(&ui, false);
+                lib.notify_scheduler();
                 lib.save(&ui);
             }
             Err(e) => ui.set_notice(e.to_string().into()),
@@ -968,23 +965,8 @@ pub fn start(
     let shared = library.clone();
     let weak = ui.as_weak();
     ui.on_retry_save(move || shared.lock().unwrap().save(&weak.unwrap()));
+    automation::bind_automation(ui, library.clone());
     Ok((library, Writer { tx, worker }))
-}
-
-fn hook_to_index(action: Option<config::AutomationAction>) -> i32 {
-    match action {
-        Some(config::AutomationAction::PowerAll { on: false }) => 1,
-        Some(config::AutomationAction::PowerAll { on: true }) => 2,
-        _ => 0,
-    }
-}
-
-fn hook_from_index(index: i32) -> Option<config::AutomationAction> {
-    match index {
-        1 => Some(config::AutomationAction::PowerAll { on: false }),
-        2 => Some(config::AutomationAction::PowerAll { on: true }),
-        _ => None,
-    }
 }
 
 #[test]

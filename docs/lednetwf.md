@@ -51,8 +51,16 @@ lumalink ctl effect 37 --speed 20 --device "RGBW"
 ## BLE
 
 `LEDnetWF` uses FFFF / FF01 with optional notifications on FF02.
-Older `LEDnet` uses Magic Home (FFE5 / FFE9). Unknown names retain
-the generic RGB fallback. Symphony and IOTBT require separate protocols.
+Older `LEDnet` uses Magic Home (FFE5 / FFE9, optional notify FFE0 / FFE4).
+Unknown names retain the generic RGB fallback. Symphony and IOTBT require
+separate protocols.
+
+When `FF02` notifies are available, LumaLink listens passively for status
+frames (`0x81`) without performing speculative writes on connect. You can
+also click **Read state** (**Odczytaj stan**) to send the read-only query
+frame (`81 8A 8B 96`) on demand, and **Apply to editor** (**Wczytaj do
+edytora**) to load the reported colour/mode into the sliders. Reported
+power state is also used by `lumalink ctl toggle` and `lumalink ctl status --json`.
 
 Mini RGB (0033) retains the compact power and RGB commands reported
 working in debug2. A GATT write does not confirm the visible result.

@@ -47,6 +47,7 @@ pub enum Request {
     SetAdapter(Option<String>),
     RefreshAdapters,
     SetSleepTimer(Option<u64>),
+    QueryState,
     Ipc(
         IpcCommand,
         tokio::sync::oneshot::Sender<crate::ipc::IpcResponse>,
@@ -70,6 +71,7 @@ pub struct Report {
     pub state: State,
     pub message: String,
     pub values: Values,
+    pub reported: Option<lumalink::model::Look>,
 }
 
 #[derive(Clone)]
@@ -82,6 +84,8 @@ pub struct View {
     pub adapters: Option<Vec<AdapterInfo>>,
     pub gatt_target: Option<protocol::GattTarget>,
     pub sleep_active: bool,
+    pub reported: Option<lumalink::model::Look>,
+    pub can_query_state: bool,
 }
 
 pub trait Backend {
@@ -373,6 +377,8 @@ pub async fn run(
                     adapters: None,
                     gatt_target: None,
                     sleep_active: false,
+                    reported: None,
+                    can_query_state: false,
                 });
                 let mut interrupt_req: Option<Request> = None;
                 let result = backend
@@ -401,6 +407,8 @@ pub async fn run(
                                     adapters: None,
                                     gatt_target: None,
                                     sleep_active: false,
+                                    reported: None,
+                                    can_query_state: false,
                                 });
                             }
                         },
@@ -534,6 +542,8 @@ pub async fn run(
             adapters,
             gatt_target: None,
             sleep_active: false,
+            reported: None,
+            can_query_state: false,
         });
     }
 }

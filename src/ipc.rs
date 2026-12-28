@@ -539,6 +539,7 @@ mod tests {
                 IpcRequest::Status => {
                     IpcResponse::ok("idle", Some(serde_json::json!({ "state": "idle" })))
                 }
+                IpcRequest::ShowWindow => IpcResponse::ok("shown", None),
                 _ => IpcResponse::err("unsupported"),
             };
             let _ = reply.send(resp);
@@ -554,6 +555,10 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert!(matches!(r2, IpcResponse::Ok { data: Some(_), .. }));
+            let r3 = try_send_at(&sock_client, &IpcRequest::ShowWindow)
+                .unwrap()
+                .unwrap();
+            assert_eq!(r3, IpcResponse::ok("shown", None));
         });
         rt.block_on(async {
             while !client.is_finished() {

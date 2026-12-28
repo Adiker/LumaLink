@@ -29,6 +29,8 @@ pub struct Status {
     pub gatt_error: Option<GattError>,
     pub write_mode: Option<WriteMode>,
     pub gatt_target: Option<GattTarget>,
+    pub reported: Option<StampedLook>,
+    pub can_query_state: bool,
 }
 
 /// Latest state only. Never expose a watch borrow across application callbacks.
@@ -51,6 +53,7 @@ struct Core {
     pending: Queue,
     active: Option<Job>,
     writing: bool,
+    query_state: bool,
     explicit: bool,
     manual_stop: bool,
     closed: bool,
@@ -77,6 +80,9 @@ impl Core {
             self.status.gatt_error = None;
             self.status.write_mode = None;
             self.status.gatt_target = None;
+            self.status.reported = None;
+            self.status.can_query_state = false;
+            self.query_state = false;
             self.publish();
         }
         Ok(())
@@ -109,6 +115,9 @@ impl Core {
         self.status.draining = true;
         self.status.write_mode = None;
         self.status.gatt_target = None;
+        self.status.reported = None;
+        self.status.can_query_state = false;
+        self.query_state = false;
         self.status.error = (error != OperationError::Interrupted).then_some(error);
         self.explicit = false;
         self.publish();
@@ -192,6 +201,8 @@ impl Session {
             gatt_error: None,
             write_mode: None,
             gatt_target: None,
+            reported: None,
+            can_query_state: false,
         };
         let shared = Arc::new(Shared {
             core: Mutex::new(Core {
@@ -200,6 +211,7 @@ impl Session {
                 pending: Queue::default(),
                 active: None,
                 writing: false,
+                query_state: false,
                 explicit: false,
                 manual_stop: false,
                 closed: false,
@@ -232,6 +244,21 @@ impl Session {
         c.manual_stop = false;
         self.shared.wake.notify_one();
         Ok(c.status.generation)
+    }
+
+    /// Request an on-demand read-only GATT status query when the session is ready
+    /// and the protocol supports notification readback.
+    pub fn request_state(&self) -> Result<()> {
+        let mut c = self.shared.lock();
+        if c.status.state != SessionState::Ready {
+            return Err(OperationError::Disconnected);
+        }
+        if !c.status.can_query_state {
+            return Err(OperationError::ProfileMismatch);
+        }
+        c.query_state = true;
+        self.shared.wake.notify_one();
+        Ok(())
     }
 
     /// Enqueue without waiting for transport. The absolute deadline includes
@@ -350,6 +377,11 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+enum TakeAction {
+    Commands(Vec<Command>),
+    QueryState,
 }
 
 struct Worker<L> {
@@ -487,6 +519,7 @@ impl<L: Link> Worker<L> {
                 )
                 .await?;
         }
+        let mut listen_notify = false;
         if let Some(notify) = target.notify {
             self.shared
                 .guarded(
@@ -496,19 +529,45 @@ impl<L: Link> Worker<L> {
                     self.link.subscribe(notify),
                 )
                 .await?;
+            listen_notify = true;
+        }
+        {
+            let mut c = self.shared.lock();
+            c.status.can_query_state = listen_notify
+                && matches!(
+                    self.encoder.driver(),
+                    Driver::LednetWf | Driver::Triones | Driver::MagicHome
+                );
         }
         tokio::task::yield_now().await;
         self.transition(g, SessionState::Ready)?;
         loop {
-            let commands = self.take(g).await?;
-            match self.plan(commands) {
-                Ok(plan) => self.write_plan(g, target, plan).await?,
-                Err(e) => self.shared.lock().interrupt(e),
+            match self.take(g, &mut listen_notify).await? {
+                TakeAction::Commands(commands) => match self.plan(commands) {
+                    Ok(plan) => self.write_plan(g, target, plan).await?,
+                    Err(e) => self.shared.lock().interrupt(e),
+                },
+                TakeAction::QueryState => {
+                    if let Some(frame) = self.encoder.state_query_frame() {
+                        let now = Instant::now();
+                        self.next_write = now + GAP;
+                        // Best-effort read-only query; transport errors do not tear down the session.
+                        let _ = self
+                            .shared
+                            .guarded(
+                                g,
+                                Phase::Write,
+                                now + Duration::from_secs(5),
+                                self.link.write(target.write, frame.as_slice(), target.mode),
+                            )
+                            .await;
+                    }
+                }
             }
         }
     }
 
-    async fn take(&mut self, g: Generation) -> Result<Vec<Command>> {
+    async fn take(&mut self, g: Generation, listen_notify: &mut bool) -> Result<TakeAction> {
         loop {
             let until = {
                 let mut c = self.shared.lock();
@@ -517,20 +576,79 @@ impl<L: Link> Worker<L> {
                 }
                 let now = Instant::now();
                 let deadline = c.pending.expire(now, Phase::Write);
-                if now >= self.next_write
-                    && let Some(job) = c.pending.pop()
-                {
-                    let commands = job.commands.clone();
-                    c.active = Some(job);
-                    return Ok(commands);
+                if now >= self.next_write {
+                    if let Some(job) = c.pending.pop() {
+                        let commands = job.commands.clone();
+                        c.active = Some(job);
+                        return Ok(TakeAction::Commands(commands));
+                    }
+                    if c.query_state {
+                        c.query_state = false;
+                        return Ok(TakeAction::QueryState);
+                    }
                 }
-                deadline.map(|at| at.min(self.next_write))
+                let need_gap = c.pending.len() > 0 || c.query_state;
+                match (deadline, need_gap) {
+                    (Some(at), true) => Some(at.min(self.next_write)),
+                    (Some(at), false) => Some(at),
+                    (None, true) => Some(self.next_write),
+                    (None, false) => None,
+                }
             };
-            match until {
-                Some(at) => {
-                    tokio::select! { _=self.shared.wake.notified()=>{}, _=sleep_until(at)=>{} }
+            if *listen_notify {
+                match until {
+                    Some(at) => {
+                        tokio::select! {
+                            biased;
+                            _ = self.shared.wake.notified() => {}
+                            _ = sleep_until(at) => {}
+                            notif = self.link.next_notification() => {
+                                self.handle_notification(g, notif, listen_notify);
+                            }
+                        }
+                    }
+                    None => {
+                        tokio::select! {
+                            biased;
+                            _ = self.shared.wake.notified() => {}
+                            notif = self.link.next_notification() => {
+                                self.handle_notification(g, notif, listen_notify);
+                            }
+                        }
+                    }
                 }
-                None => self.shared.wake.notified().await,
+            } else {
+                match until {
+                    Some(at) => {
+                        tokio::select! { _=self.shared.wake.notified()=>{}, _=sleep_until(at)=>{} }
+                    }
+                    None => self.shared.wake.notified().await,
+                }
+            }
+        }
+    }
+
+    fn handle_notification(
+        &self,
+        g: Generation,
+        notif: Result<Option<(gatt::Attribute, Vec<u8>)>>,
+        listen_notify: &mut bool,
+    ) {
+        match notif {
+            Ok(Some((attr, bytes))) => {
+                if let Some(look) = self.encoder.parse_notification(attr, &bytes) {
+                    let mut c = self.shared.lock();
+                    if c.current(g) {
+                        c.status.reported = Some(StampedLook {
+                            generation: g,
+                            look,
+                        });
+                        c.publish();
+                    }
+                }
+            }
+            Ok(None) | Err(_) => {
+                *listen_notify = false;
             }
         }
     }

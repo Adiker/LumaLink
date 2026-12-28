@@ -13,7 +13,7 @@ pub mod triones;
 pub use crate::model::gatt::{Attribute, Characteristic, Service, WriteMode};
 pub use fff0::{GattError, NameError, NameSource};
 
-use crate::model::{Candidate, Command, Driver, ModelError, Output, Profile};
+use crate::model::{Candidate, Command, Driver, Look, ModelError, Output, Profile};
 
 /// Maximum BLE ATT write payload supported inline without heap allocation.
 pub const MAX_FRAME_LEN: usize = 24;
@@ -146,6 +146,25 @@ impl DriverEncoder {
     pub const fn init_frames(&self) -> &'static [EncodedFrame] {
         match self {
             Self::Fff0(_) | Self::Triones(_) | Self::MagicHome(_) | Self::LednetWf(_) => &[],
+        }
+    }
+
+    /// Optional read-only state query frame for on-demand status readback.
+    /// `FFF0` strictly returns `None` to preserve its zero-write-on-connect guarantee.
+    pub fn state_query_frame(&self) -> Option<EncodedFrame> {
+        match self {
+            Self::Fff0(_) => None,
+            Self::Triones(enc) | Self::MagicHome(enc) => enc.state_query_frame(),
+            Self::LednetWf(enc) => enc.state_query_frame(),
+        }
+    }
+
+    /// Parse a GATT notification payload into a reported [`Look`] when supported.
+    pub fn parse_notification(&self, _attr: Attribute, payload: &[u8]) -> Option<Look> {
+        match self {
+            Self::Fff0(_) => None,
+            Self::Triones(enc) | Self::MagicHome(enc) => enc.parse_notification(payload),
+            Self::LednetWf(enc) => enc.parse_notification(payload),
         }
     }
 

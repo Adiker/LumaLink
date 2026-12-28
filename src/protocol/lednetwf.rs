@@ -5,8 +5,8 @@
 //! Status: Experimental (requires physical hardware verification).
 
 use crate::model::{
-    Candidate, Capabilities, Catalog, Command, Driver, EffectKind, Mode, ModelError, Output,
-    Parameter, Percent, Profile, ProfileKey, Verification,
+    Candidate, Capabilities, Catalog, Command, Driver, EffectKey, EffectKind, Look, Mode,
+    ModelError, Output, Parameter, Percent, Profile, ProfileKey, Rgb, Verification, WhiteMix,
     gatt::{Attribute, Service, WriteMode},
 };
 use crate::protocol::{EncodedFrame, GattError, GattTarget, NameError, NameSource, catalog};
@@ -228,10 +228,21 @@ fn percent_to_u8(pct: Percent) -> u8 {
     ((u16::from(pct.value()) * 255 + 50) / 100) as u8
 }
 
+fn u8_to_percent(byte: u8) -> Percent {
+    let pct = ((u16::from(byte) * 100 + 127) / 255).min(100) as u8;
+    Percent::try_from(pct).unwrap_or(Percent::FULL)
+}
+
 /// LEDnetWF SIMPLE effect speed byte is inverted: 1 (fastest) ..= 31 (slowest).
 fn speed_byte(speed: Option<Percent>) -> u8 {
     let pct = speed.map_or(50, Percent::value);
     (1 + 30 * u16::from(100 - pct) / 100) as u8
+}
+
+fn decode_speed_byte(byte: u8) -> Percent {
+    let clamped = byte.clamp(1, 31);
+    let pct = ((u16::from(31 - clamped) * 100 + 15) / 30).min(100) as u8;
+    Percent::try_from(pct).unwrap_or(Percent::FULL)
 }
 
 /// Wrap a raw command payload (already including its trailing checksum) in the
@@ -275,6 +286,81 @@ impl Encoder {
 
     fn next_seq(&self) -> u8 {
         self.seq.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Read-only status request frame (`81 8A 8B 96` wrapped in the 8-byte BLE header).
+    /// Never alters light state.
+    pub fn state_query_frame(&self) -> Option<EncodedFrame> {
+        let mut raw = [0x81, 0x8A, 0x8B, 0x00];
+        raw[3] = checksum(&raw[..3]);
+        Some(wrap_frame(&raw, self.next_seq()))
+    }
+
+    /// Parse a LEDnetWF SIMPLE `0x81` status notification from `FF02` (wrapped or raw 14-byte).
+    pub fn parse_notification(&self, payload: &[u8]) -> Option<Look> {
+        let raw = if payload.len() >= 22
+            && payload[0] == 0x00
+            && (payload[2] & 0x80) != 0
+            && payload[8] == 0x81
+        {
+            &payload[8..22]
+        } else if payload.len() == 14 && payload[0] == 0x81 {
+            payload
+        } else {
+            return None;
+        };
+        if checksum(&raw[..13]) != raw[13] {
+            return None;
+        }
+        let power = match raw[2] {
+            0x23 => Some(true),
+            0x24 => Some(false),
+            _ => return None,
+        };
+        let caps = self.profile.outputs.get(&Output::Main)?;
+        let mode = match raw[3] {
+            0x61 => {
+                let (r, g, b, ww, cw) = (raw[6], raw[7], raw[8], raw[9], raw[11]);
+                if r == 0 && g == 0 && b == 0 && (ww > 0 || cw > 0) {
+                    if caps.ct {
+                        let sum = u16::from(ww) + u16::from(cw);
+                        let warm_pct = ((u16::from(ww) * 100 + sum / 2) / sum).min(100) as u8;
+                        Some(Mode::Ct(WhiteMix {
+                            warm: Percent::try_from(warm_pct).unwrap_or(Percent::FULL),
+                        }))
+                    } else if caps.white {
+                        Some(Mode::White(u8_to_percent(ww)))
+                    } else {
+                        None
+                    }
+                } else {
+                    Some(Mode::Rgb(Rgb {
+                        red: r,
+                        green: g,
+                        blue: b,
+                    }))
+                }
+            }
+            id @ 0x25..=0x38 => {
+                let key = EffectKey {
+                    driver: Driver::LednetWf,
+                    catalog: Catalog::LednetWf,
+                    kind: EffectKind::Effect,
+                    id: u16::from(id),
+                };
+                catalog::find(key).map(|_| Mode::Effect {
+                    key,
+                    speed: Some(decode_speed_byte(raw[5])),
+                    brightness: None,
+                })
+            }
+            _ => None,
+        };
+        Some(Look {
+            power,
+            brightness: None,
+            mode,
+        })
     }
 
     pub fn encode(

@@ -1,3 +1,19 @@
+# LumaLink 0.5.0
+
+- Dodano obsługę pojedynczej instancji (single-instance) przy uruchamianiu GUI: ponowne uruchomienie `lumalink` przywołuje istniejące okno przez lokalne IPC zamiast otwierać duplikat (również z trybu `--tray`).
+- Dodano dedykowaną zakładkę **Automatyzacja** (oddzieloną od **Diagnostyki**) z ustawieniami zasobnika i autostartu, zdarzeniami pulpitu (`on_lock`, `on_unlock`, `on_suspend`) obsługującymi sceny lokalne, konfiguracją lokalizacji NOAA offline oraz pełnym edytorem harmonogramów.
+- Przebudowano [planistę harmonogramów](docs/configuration.md#harmonogram-i-zmiana-czasu) na pełną obsługę zmiany czasu (DST) przez reguły strefy czasowej systemu operacyjnego (Linux i Windows, bez nowych zależności) oraz natychmiastowe przeliczanie po wybudzeniu komputera (`Resume`).
+- Dodano pasywny odczyt powiadomień GATT oraz opcjonalne zapytanie o stan na żądanie (**Odczytaj stan** / **Wczytaj do edytora**) dla `LEDnetWF` (`FF02`) i `Triones`/`MagicHome` (`FFD4`/`FFE4`), z wykorzystaniem raportowanego zasilania w `lumalink ctl toggle` i `lumalink ctl status --json` (przy pełnym zachowaniu zera spekulatywnych zapisów po połączeniu).
+- Włączono regulację szybkości efektów (0–100%) w panelu i CLI dla kontrolerów `Triones` i `MagicHome` oraz podzielono definicje interfejsu Slint na moduły wielokrotnego użytku.
+
+**English**
+
+- Added single-instance GUI activation: launching `lumalink` while an instance is already running brings the existing window to the foreground over local IPC instead of opening a duplicate (including when hidden via `--tray`).
+- Added a dedicated **Automation** view (separated from **Diagnostics**) for system tray and autostart settings, desktop hooks (`on_lock`, `on_unlock`, `on_suspend`) supporting local scenes, offline NOAA location settings, and a full schedule rule editor.
+- Rebuilt the [offline scheduler](docs/configuration.md#harmonogram-i-zmiana-czasu) for full daylight saving time (DST) accuracy using OS timezone rules on Linux and Windows (zero new dependencies) plus immediate rescheduling on system resume (`Resume`).
+- Added passive GATT notification readback and on-demand read-only status queries (**Read state** / **Apply to editor**) for `LEDnetWF` (`FF02`) and `Triones`/`MagicHome` (`FFD4`/`FFE4`), feeding reported power state into `lumalink ctl toggle` and `lumalink ctl status --json` while preserving zero speculative writes on connect.
+- Enabled effect speed control (0–100%) in the UI and CLI for `Triones` and `MagicHome` controllers, and modularized Slint UI components and pages.
+
 # LumaLink 0.4.4
 
 - [LEDnetWF SIMPLE](docs/lednetwf.md) obsługuje szybkość efektów 0–100% i, na wybranych modelach, jasność efektów 1–100%. Ustawienia działają w panelu, scenach lokalnych i CLI.

@@ -343,7 +343,12 @@ impl Profile {
             Command::Brightness(value) => {
                 check_range(Parameter::Brightness, value, caps.brightness.as_ref())
             }
-            Command::Speed(_) if self.key.driver == Driver::LednetWf => {
+            Command::Speed(_)
+                if matches!(
+                    self.key.driver,
+                    Driver::LednetWf | Driver::Triones | Driver::MagicHome
+                ) =>
+            {
                 Err(Unsupported(Parameter::Speed))
             }
             Command::Speed(value) => check_range(Parameter::Speed, value, caps.speed.as_ref()),

@@ -139,6 +139,88 @@ fn set_color(ui: &MainWindow, c: Color, from_hsv: bool) {
     ui.set_hex(format!("#{:02X}{:02X}{:02X}", c.red(), c.green(), c.blue()).into());
 }
 
+pub fn describe_reported(look: lumalink::model::Look) -> String {
+    let mut parts = Vec::new();
+    if let Some(on) = look.power {
+        parts.push(
+            if on {
+                crate::i18n::text("Włączone", "On")
+            } else {
+                crate::i18n::text("Wyłączone", "Off")
+            }
+            .to_string(),
+        );
+    }
+    if let Some(b) = look.brightness {
+        parts.push(tr_format!("jasność {}%", "brightness {}%", b.value()));
+    }
+    match look.mode {
+        Some(Mode::Rgb(c)) => parts.push(format!("#{:02X}{:02X}{:02X}", c.red, c.green, c.blue)),
+        Some(Mode::White(w)) => parts.push(tr_format!("biel {}%", "white {}%", w.value())),
+        Some(Mode::Ct(m)) => parts.push(tr_format!("ciepła {}%", "warm {}%", m.warm.value())),
+        Some(Mode::Effect { key, speed, .. }) => {
+            let mut s = tr_format!("efekt #{}", "effect #{}", key.id);
+            if let Some(sp) = speed {
+                s.push_str(&tr_format!(" · {}%", " · {}%", sp.value()));
+            }
+            parts.push(s);
+        }
+        None => {}
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        tr_format!(
+            "Stan kontrolera: {}",
+            "Controller state: {}",
+            parts.join(" · ")
+        )
+    }
+}
+
+pub fn apply_reported(ui: &MainWindow, look: lumalink::model::Look) {
+    if let Some(b) = look.brightness {
+        ui.set_light(f32::from(b.value()));
+    }
+    match look.mode {
+        Some(Mode::Rgb(c)) => {
+            set_color(ui, Color::from_rgb_u8(c.red, c.green, c.blue), false);
+            ui.set_tab(0);
+        }
+        Some(Mode::White(w)) => {
+            ui.set_white_level(f32::from(w.value()));
+            if ui.get_can_white() {
+                ui.set_tab(1);
+            }
+        }
+        Some(Mode::Ct(m)) => {
+            ui.set_warm(f32::from(m.warm.value()));
+            if ui.get_can_ct() {
+                ui.set_tab(1);
+            }
+        }
+        Some(Mode::Effect {
+            key,
+            speed,
+            brightness,
+        }) => {
+            if let Some(sp) = speed {
+                ui.set_speed(f32::from(sp.value()));
+            }
+            if let Some(br) = brightness {
+                ui.set_effect_light(f32::from(br.value()));
+            }
+            if let Some(cat) = ui.get_effects().as_any().downcast_ref::<CatalogModel>()
+                && let Some(pos) = cat.entries.iter().position(|e| e.key == key)
+            {
+                ui.set_effect_index(pos as i32);
+            }
+            ui.set_tab(2);
+        }
+        None => {}
+    }
+}
+
 fn family(ui: &MainWindow) -> Option<Catalog> {
     match ui.get_family().as_str() {
         "MELK" => Some(Catalog::Melk),
@@ -253,7 +335,10 @@ fn adjustment(ui: &MainWindow, action: crate::Adjustment, value: i32) -> Option<
             pct.map(|warm| Command::Mode(Mode::Ct(WhiteMix { warm })))
         }
         crate::Adjustment::Speed | crate::Adjustment::Effect
-            if family(ui) == Some(Catalog::LednetWf) =>
+            if matches!(
+                family(ui),
+                Some(Catalog::LednetWf | Catalog::Triones | Catalog::MagicHome)
+            ) =>
         {
             let speed = if action == crate::Adjustment::Speed {
                 pct?

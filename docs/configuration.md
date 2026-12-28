@@ -90,7 +90,7 @@ i wybierz **Ponów zapis**. Zamknięcie czeka na wynik ostatniego zapisu.
 ## Kopia zapasowa, zasobnik i CLI
 
 - **Eksport i import (v0.4.0)**: w zakładce **Zapisane** możesz zapisać kopię konfiguracji do wskazanego pliku JSON (z opcjonalnym usunięciem powiązań BLE i identyfikatora adaptera do przeniesienia na inny komputer) oraz przywrócić konfigurację po potwierdzeniu.
-- **Zasobnik systemowy**: pole `settings.minimize_to_tray` (domyślnie `false`) włącza ikonę w zasobniku i ukrywa okno przy zamknięciu przyciskiem `X`. Flaga `--tray` uruchamia LumaLink od razu ukryty w zasobniku.
+- **Zasobnik systemowy i pojedyncza instancja (single-instance)**: pole `settings.minimize_to_tray` (domyślnie `false`) włącza ikonę w zasobniku i ukrywa okno przy zamknięciu przyciskiem `X`. Flaga `--tray` uruchamia LumaLink od razu ukryty w zasobniku. Ponowne uruchomienie `lumalink` z menu pulpitu lub terminala wykrywa działającą instancję przez lokalne IPC i natychmiast przywołuje jej okno bez uruchamiania duplikatu. Ustawienia zasobnika, autostartu, zdarzeń pulpitu (blokada, odblokowanie, uśpienie — w tym wyzwalanie scen lokalnych) i harmonogramów znajdują się na dedykowanej stronie **Automatyzacja**.
 - **Bezokienkowy CLI (`lumalink ctl`)**: korzysta z tego samego pliku `config.json` (lub ścieżki z `--config PATH`) przed inicjalizacją GUI:
   - `lumalink ctl list [--json]`
   - `lumalink ctl scene <NAZWA>`
@@ -113,18 +113,26 @@ korzysta z symulatora BLE i wymaga pulpitu lub Xvfb.
 
 ## Harmonogram i zmiana czasu
 
-Brak współrzędnych lub wschodu/zachodu danego dnia pomija tylko ten
-termin. Planista sprawdza dziś i siedem kolejnych dni. Jeśli nie znajdzie
-żadnego zdarzenia (np. przez cały tydzień polarny), czeka na zmianę
-konfiguracji lub ponowne uruchomienie.
+Edytor harmonogramów, współrzędnych geograficznych NOAA (działających w 100%
+offline) oraz zdarzeń pulpitu (`on_lock`, `on_unlock`, `on_suspend` z możliwością
+wyboru scen lokalnych) jest dostępny na stronie **Automatyzacja**.
 
-**Ograniczenie DST.** Planista przyjmuje bieżący offset UTC i doby po
-86 400 sekund. W strefie Europe/Warsaw od 01:30 do 03:30 w dniu
-29.03.2026 upływa godzina, a 25.10.2026 trzy godziny. Obecny timer
-odczeka w obu przypadkach dwie. Po zmianie czasu uruchom aplikację
-ponownie, aby przeliczyć przyszłe terminy. Pominięte akcje nie są nadrabiane.
+Brak współrzędnych lub wschodu/zachodu danego dnia (np. dzień polarny) pomija
+tylko ten termin bez blokowania reguł godzinowych. Planista sprawdza dziś i
+siedem kolejnych dni. Jeśli nie znajdzie żadnego zdarzenia, czeka na zmianę
+konfiguracji, wybudzenie systemu lub ponowne uruchomienie.
 
-Osobny etap wymaga przeliczenia daty lokalnej na konkretny moment UTC
-na Linuksie i Windows, ustalenia zasad dla brakujących i powtórzonych
-godzin oraz ponownego planowania po wznowieniu systemu lub zmianie strefy.
-Testy powinny używać symulowanego zegara i obejmować też reguły słoneczne.
+**Obsługa DST i wznowienia systemu (v0.5.0).** Planista przelicza każdą
+lokalną datę i godzinę na dokładny znacznik czasu UTC z użyciem reguł strefy
+czasowej systemu operacyjnego (`localtime_r` na Linuksie,
+`SystemTimeToTzSpecificLocalTime` na Windows — bez zewnętrznych zależności):
+
+- **Zmiana wiosenna (pominięta godzina, np. 02:30 w dniu przejścia 02:00 → 03:00):**
+  reguła wykonuje się raz w najbliższym istniejącym momencie po skoku (03:00).
+- **Zmiana jesienna (powtórzona godzina, np. 02:30):** reguła wykonuje się raz
+  przy pierwszym wystąpieniu (czas letni) i nie powtarza się godzinę później.
+- **Wznowienie systemu (`Resume`) i zmiana strefy:** wybudzenie z uśpienia
+  (`PrepareForSleep(false)` / `PBT_APMRESUMEAUTOMATIC`) natychmiast przelicza
+  kolejne zdarzenie; dodatkowo planista budzi się co najwyżej raz na godzinę,
+  aby uwzględnić ewentualną zmianę strefy czasowej. Akcje przegapione podczas
+  uśpienia nie są nadrabiane.

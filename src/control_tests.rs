@@ -523,6 +523,19 @@ fn slint_callbacks_drive_the_simulated_controller() {
                     assert!(report.contains("fff0 / MELK"));
                     assert!(!report.contains("Półka"));
                     assert!(!report.contains("device-1"));
+                    // Verify Automation page: NOAA location, schedule rule CRUD, unlock hook.
+                    ui.set_page(5);
+                    ui.invoke_save_location("52.2297".into(), "21.0122".into());
+                    assert!(ui.get_solar_today().contains("NOAA"));
+                    ui.set_sched_name("Evening off".into());
+                    ui.set_sched_trigger_kind(0);
+                    ui.set_sched_time("22:30".into());
+                    ui.set_sched_action_index(0);
+                    ui.invoke_schedule_save();
+                    assert_eq!(ui.get_schedule_rows().row_count(), 1);
+                    assert!(ui.get_next_schedule().contains("Evening off"));
+                    ui.invoke_change_unlock_hook(2);
+                    assert_eq!(ui.get_unlock_hook_index(), 2);
                     ui.set_page(0);
                     ui.set_theme_index(3);
                     ui.invoke_change_theme(3);
@@ -567,10 +580,20 @@ fn slint_callbacks_drive_the_simulated_controller() {
     .unwrap();
     let (_, loaded) = config::Store::open(path.clone()).unwrap();
     assert_eq!(loaded.settings.language, i18n::Language::En);
+    assert!(loaded.settings.location.is_some());
+    assert_eq!(loaded.settings.schedules.len(), 1);
+    assert_eq!(loaded.settings.schedules[0].name, "Evening off");
+    assert_eq!(
+        loaded.settings.desktop_hooks.on_unlock,
+        Some(config::AutomationAction::PowerAll { on: true })
+    );
     let restored = MainWindow::new().unwrap();
     let (_, writer) = library::start(&restored, Ok(path)).unwrap();
     assert_eq!(restored.get_language_index(), 1);
     assert_eq!(restored.get_theme_index(), 3);
+    assert_eq!(restored.get_schedule_rows().row_count(), 1);
+    assert_eq!(restored.get_unlock_hook_index(), 2);
+    assert!(restored.get_solar_today().contains("NOAA"));
     assert!(restored.get_status().contains("click Scan"));
     restored.invoke_change_language(0);
     assert!(restored.get_status().contains("Szukaj"));
@@ -1325,5 +1348,158 @@ async fn sleep_timer_powers_off_and_supports_cancellation() {
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0][2], 0x04);
     assert_eq!(writes[0][3], 0x00);
+}
+
+#[tokio::test]
+async fn ipc_toggle_and_status_use_reported_hardware_state() {
+    use lumalink::protocol::lednetwf::{
+        NOTIFY_CHAR, SERVICE as WF_SERVICE, WRITE_CHAR as WF_WRITE,
+    };
+
+    struct LednetBackend {
+        trace: Trace,
+        notif: Vec<u8>,
+    }
+
+    impl Backend for LednetBackend {
+        type Device = MockLink;
+        async fn search(&mut self, cancel: impl Future<Output = ()>) -> Result<Vec<Candidate>> {
+            let c = groups::tests::lamp("wf-1", "LEDnetWF010033C5C1F6");
+            let mut scanner = MockScanner::new(self.trace.clone(), [(Duration::ZERO, Ok(c))]);
+            scan::collect(&mut scanner, cancel).await
+        }
+        async fn prepare(&self, c: &Candidate) -> Result<(MockLink, impl Future<Output = ()>)> {
+            let gatt = vec![Service {
+                uuid: WF_SERVICE,
+                characteristics: vec![
+                    Characteristic {
+                        uuid: WF_WRITE,
+                        notify: false,
+                        write: true,
+                        write_without_response: true,
+                    },
+                    Characteristic {
+                        uuid: NOTIFY_CHAR,
+                        notify: true,
+                        write: false,
+                        write_without_response: false,
+                    },
+                ],
+            }];
+            let steps = [
+                Phase::Connect,
+                Phase::Discover,
+                Phase::Subscribe,
+                Phase::Write,
+                Phase::Disconnect,
+            ]
+            .into_iter()
+            .map(|p| Step(p, Duration::ZERO, Ok(())));
+            let mut link = MockLink::new(self.trace.clone(), c.binding.clone(), gatt, steps);
+            link.notifications
+                .push_back((Duration::from_millis(5), self.notif.clone()));
+            Ok((link, pending()))
+        }
+    }
+
+    // Hardware reports power ON (#FF8040).
+    let mut raw = [
+        0x81, 0x33, 0x23, 0x61, 0x00, 0x10, 0xFF, 0x80, 0x40, 0x00, 0x01, 0x00, 0x00, 0x00,
+    ];
+    raw[13] = raw[..13].iter().fold(0u8, |a, &b| a.wrapping_add(b));
+    let mut wrapped = vec![0x00, 0x01, 0x80, 0x00, 0x00, 14, 15, 0x0B];
+    wrapped.extend_from_slice(&raw);
+
+    let trace = Trace::new();
+    let (tx, rx) = mpsc::channel(16);
+    let (vtx, mut vrx) = mpsc::unbounded_channel();
+    let task = tokio::spawn(run(
+        LednetBackend {
+            trace: trace.clone(),
+            notif: wrapped,
+        },
+        rx,
+        move |v| {
+            let _ = vtx.send(v);
+        },
+    ));
+    let mut wait = async |cond: fn(&View) -> bool| {
+        while let Some(v) = vrx.recv().await {
+            if cond(&v) {
+                return v;
+            }
+        }
+        panic!("view closed");
+    };
+
+    tx.send(Request::Scan).await.unwrap();
+    wait(|v| v.state == State::Idle && !v.devices.is_empty()).await;
+    let id = config::fresh_id();
+    tx.send(Request::Connect(0, id)).await.unwrap();
+    let view = wait(|v| v.reported.is_some()).await;
+    assert!(view.can_query_state);
+    assert_eq!(view.reported.unwrap().power, Some(true));
+
+    // IPC Status exposes the reported hardware state.
+    let (st_tx, st_rx) = tokio::sync::oneshot::channel();
+    tx.send(Request::Ipc(crate::control::IpcCommand::Status, st_tx))
+        .await
+        .unwrap();
+    let st_resp = st_rx.await.unwrap();
+    match st_resp {
+        crate::ipc::IpcResponse::Ok {
+            data: Some(val), ..
+        } => {
+            assert_eq!(val["reported"][0]["power"], true);
+            assert_eq!(val["reported"][0]["mode"]["hex"], "#FF8040");
+        }
+        other => panic!("unexpected status response: {other:?}"),
+    }
+
+    // IPC Toggle with default_on=true sees hardware power=true and therefore sends power OFF!
+    let cand = groups::tests::lamp("wf-1", "LEDnetWF010033C5C1F6");
+    let target = groups::Target {
+        id,
+        candidate: Some(cand.clone()),
+        profile: lumalink::protocol::lednetwf::profile("LEDnetWF010033C5C1F6"),
+        label: "WF".into(),
+    };
+    let (tg_tx, tg_rx) = tokio::sync::oneshot::channel();
+    tx.send(Request::Ipc(
+        crate::control::IpcCommand::Toggle {
+            targets: vec![(id, Some(target), Some(cand.binding))],
+            default_on: true,
+        },
+        tg_tx,
+    ))
+    .await
+    .unwrap();
+    let tg_resp = tg_rx.await.unwrap();
+    match tg_resp {
+        crate::ipc::IpcResponse::Ok {
+            data: Some(val), ..
+        } => {
+            assert_eq!(val["power"], false);
+        }
+        other => panic!("unexpected toggle response: {other:?}"),
+    }
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    tx.send(Request::Stop).await.unwrap();
+    wait(|v| v.state == State::Idle).await;
+    drop(tx);
+    task.await.unwrap();
+
+    // Verify compact Power(false) frame [71, 24, 0F, A4] was sent.
+    let writes: Vec<Vec<u8>> = trace
+        .snapshot()
+        .into_iter()
+        .filter_map(|r| match r.action {
+            Action::Write(_, bytes, _) => Some(bytes),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(&writes[0][8..], &[0x71, 0x24, 0x0F, 0xA4]);
 }
 mod local_scenes;

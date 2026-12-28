@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { ComboBox, Palette, Slider } from "std-widgets.slint";
+
+export struct DeviceRow {
+    label: string,
+    selected: bool,
+    available: bool,
+    detail: string,
+}
+
+export struct ScheduleRow {
+    name: string,
+    detail: string,
+    enabled: bool,
+}
+
+export component Metric inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 6px;
+    Text { text: root.label; font-size: 14px; color: Palette.foreground; opacity: 0.72; }
+    Text { text: root.value; font-size: 20px; font-weight: 600; color: Palette.foreground; }
+}
+
+export component RowText inherits Text {
+    vertical-alignment: center;
+    color: Palette.foreground;
+}
+
+export component Dot inherits Rectangle {
+    in property <length> diameter: 10px;
+    in property <color> tint;
+    in property <color> outline: transparent;
+    width: root.diameter;
+    min-height: root.diameter;
+    Rectangle {
+        width: root.diameter;
+        height: root.diameter;
+        y: (parent.height - self.height) / 2;
+        border-radius: root.diameter / 2;
+        background: root.tint;
+        border-color: root.outline;
+        border-width: 1px;
+    }
+}
+
+export component WheelSlider inherits TouchArea {
+    in property <string> description;
+    in property <int> limit;
+    in property <int> minimum: 0;
+    in property <int> wheel-step: 5;
+    in property <float> level;
+    callback edit(int);
+
+    changed level => { knob.value = root.level; }
+    scroll-event(event) => {
+        if !root.enabled || event.delta-y == 0px { return reject; }
+        let current = round(root.level);
+        let next = clamp(current + (event.delta-y > 0px ? root.wheel-step : -root.wheel-step), root.minimum, root.limit);
+        if next != current {
+            knob.value = next;
+            root.edit(next);
+        }
+        return accept;
+    }
+    knob := Slider {
+        width: 100%; height: 100%;
+        accessible-label: root.description;
+        enabled: root.enabled;
+        minimum: root.minimum; maximum: root.limit; step: 1;
+        value: root.level;
+        changed(v) => { if round(v) != round(root.level) { root.edit(round(v)); } }
+    }
+}
+
+export component Channel inherits HorizontalLayout {
+    in property <string> label;
+    in property <color> tint;
+    in property <bool> active;
+    in property <string> description: root.label;
+    in property <int> limit: 255;
+    in property <int> minimum: 0;
+    in property <int> wheel-step: 5;
+    in property <float> level;
+    callback edit(int);
+    spacing: 12px;
+    Dot { tint: root.tint; }
+    RowText { width: 20px; text: root.label; font-weight: 600; }
+    WheelSlider {
+        horizontal-stretch: 1;
+        enabled: root.active;
+        description: root.description;
+        limit: root.limit;
+        level: root.level;
+        minimum: root.minimum; wheel-step: root.wheel-step;
+        edit(v) => { root.edit(v); }
+    }
+    RowText {
+        width: 50px; horizontal-alignment: right;
+        text: round(root.level) + (root.limit == 100 ? "%" : "");
+    }
+}
+
+export component WheelComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    out property <string> current-value <=> box.current-value;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback selected(string);
+
+    min-width: box.min-width;
+    min-height: box.min-height;
+    preferred-width: box.preferred-width;
+    preferred-height: box.preferred-height;
+    vertical-stretch: 0;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        scroll-event(event) => {
+            if !root.enabled || root.model.length <= 1 || event.delta-y == 0px {
+                return reject;
+            }
+            if event.delta-y < 0px {
+                if root.current-index < root.model.length - 1 {
+                    root.current-index = max(0, root.current-index + 1);
+                    root.selected(root.model[root.current-index]);
+                }
+                return accept;
+            }
+            if event.delta-y > 0px {
+                if root.current-index > 0 {
+                    root.current-index = min(root.model.length - 1, root.current-index - 1);
+                    root.selected(root.model[root.current-index]);
+                }
+                return accept;
+            }
+            return reject;
+        }
+        box := ComboBox {
+            width: 100%;
+            height: 100%;
+            accessible-label: root.label;
+            model: root.model;
+            current-index <=> root.current-index;
+            enabled: root.enabled;
+            selected(value) => { root.selected(value); }
+        }
+    }
+}

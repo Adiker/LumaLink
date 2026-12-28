@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { Button, CheckBox, LineEdit, Palette } from "std-widgets.slint";
+import { RowText, ScheduleRow, WheelComboBox } from "../components/controls.slint";
+
+export component AutomationPage inherits VerticalLayout {
+    in property <bool> read-only;
+    in-out property <bool> minimize-to-tray;
+    in property <bool> tray-active;
+    in-out property <bool> autostart;
+    callback toggle-tray(bool);
+    callback hide-to-tray();
+    callback toggle-autostart(bool);
+
+    in property <[string]> hook-actions;
+    in-out property <int> lock-hook-index;
+    in-out property <int> unlock-hook-index;
+    in-out property <int> suspend-hook-index;
+    callback change-lock-hook(int);
+    callback change-unlock-hook(int);
+    callback change-suspend-hook(int);
+
+    in property <string> next-schedule;
+    in property <string> solar-today;
+    in-out property <string> location-lat;
+    in-out property <string> location-lon;
+    callback save-location(string, string);
+    callback clear-location();
+
+    in property <[ScheduleRow]> schedule-rows;
+    in property <int> schedule-editing: -1;
+    in-out property <string> sched-name;
+    in-out property <bool> sched-mon: true;
+    in-out property <bool> sched-tue: true;
+    in-out property <bool> sched-wed: true;
+    in-out property <bool> sched-thu: true;
+    in-out property <bool> sched-fri: true;
+    in-out property <bool> sched-sat: true;
+    in-out property <bool> sched-sun: true;
+    in-out property <int> sched-trigger-kind;
+    in-out property <string> sched-time;
+    in-out property <string> sched-offset;
+    in property <[string]> sched-actions;
+    in-out property <int> sched-action-index;
+    in property <string> automation-note;
+    callback schedule-toggle(int);
+    callback schedule-edit(int);
+    callback schedule-delete(int);
+    callback schedule-save();
+    callback schedule-clear();
+    callback back();
+
+    spacing: 12px;
+
+    Text {
+        text: @tr("Automation and settings");
+        font-size: 20px;
+        font-weight: 700;
+        color: Palette.foreground;
+    }
+
+    // Section 1: System tray & startup
+    Text {
+        text: @tr("System tray and startup");
+        font-size: 16px;
+        font-weight: 700;
+        color: Palette.foreground;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        CheckBox {
+            text: @tr("Minimize to tray on close");
+            checked <=> root.minimize-to-tray;
+            toggled => { root.toggle-tray(self.checked); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.tray-active: Button {
+            text: @tr("Hide to tray");
+            clicked => { root.hide-to-tray(); }
+        }
+    }
+    CheckBox {
+        text: @tr("Start with system (in tray)");
+        checked <=> root.autostart;
+        toggled => { root.toggle-autostart(self.checked); }
+    }
+
+    Rectangle { height: 1px; background: Palette.foreground; opacity: 0.18; }
+
+    // Section 2: Desktop hooks
+    Text {
+        text: @tr("Desktop events");
+        font-size: 16px;
+        font-weight: 700;
+        color: Palette.foreground;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        RowText { width: 132px; text: @tr("On lock:"); }
+        WheelComboBox {
+            horizontal-stretch: 1;
+            label: @tr("Action on screen lock");
+            enabled: !root.read-only;
+            model: root.hook-actions;
+            current-index <=> root.lock-hook-index;
+            selected(v) => { root.change-lock-hook(self.current-index); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        RowText { width: 132px; text: @tr("On unlock:"); }
+        WheelComboBox {
+            horizontal-stretch: 1;
+            label: @tr("Action on screen unlock");
+            enabled: !root.read-only;
+            model: root.hook-actions;
+            current-index <=> root.unlock-hook-index;
+            selected(v) => { root.change-unlock-hook(self.current-index); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        RowText { width: 132px; text: @tr("On suspend:"); }
+        WheelComboBox {
+            horizontal-stretch: 1;
+            label: @tr("Action on suspend");
+            enabled: !root.read-only;
+            model: root.hook-actions;
+            current-index <=> root.suspend-hook-index;
+            selected(v) => { root.change-suspend-hook(self.current-index); }
+        }
+    }
+
+    Rectangle { height: 1px; background: Palette.foreground; opacity: 0.18; }
+
+    // Section 3: Offline schedules & NOAA location
+    Text {
+        text: @tr("Offline schedules");
+        font-size: 16px;
+        font-weight: 700;
+        color: Palette.foreground;
+    }
+    Text {
+        text: root.next-schedule;
+        color: Palette.foreground;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        RowText { text: @tr("Location (NOAA):"); }
+        LineEdit {
+            horizontal-stretch: 1;
+            accessible-label: @tr("Latitude");
+            placeholder-text: @tr("Lat (-90..90)");
+            text <=> root.location-lat;
+            enabled: !root.read-only;
+        }
+        LineEdit {
+            horizontal-stretch: 1;
+            accessible-label: @tr("Longitude");
+            placeholder-text: @tr("Lon (-180..180)");
+            text <=> root.location-lon;
+            enabled: !root.read-only;
+        }
+        Button {
+            text: @tr("Save location");
+            enabled: !root.read-only;
+            clicked => { root.save-location(root.location-lat, root.location-lon); }
+        }
+        Button {
+            text: @tr("Clear");
+            enabled: !root.read-only && (root.location-lat != "" || root.location-lon != "");
+            clicked => { root.clear-location(); }
+        }
+    }
+    if root.solar-today != "": Text {
+        text: root.solar-today;
+        color: Palette.foreground;
+        opacity: 0.8;
+        wrap: word-wrap;
+    }
+
+    if root.schedule-rows.length == 0: Text {
+        text: @tr("No saved schedule rules yet.");
+        color: Palette.foreground;
+        opacity: 0.78;
+    }
+    for row[i] in root.schedule-rows: HorizontalLayout {
+        spacing: 8px;
+        CheckBox {
+            checked: row.enabled;
+            enabled: !root.read-only;
+            accessible-label: row.name;
+            toggled => { root.schedule-toggle(i); }
+        }
+        RowText {
+            text: row.name + "  ·  " + row.detail;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+        Button {
+            text: @tr("Edit");
+            primary: root.schedule-editing == i;
+            enabled: !root.read-only;
+            clicked => { root.schedule-edit(i); }
+        }
+        Button {
+            text: @tr("Delete");
+            enabled: !root.read-only;
+            clicked => { root.schedule-delete(i); }
+        }
+    }
+
+    // Rule editor
+    Text {
+        text: root.schedule-editing >= 0 ? @tr("Edit schedule rule") : @tr("New schedule rule");
+        font-size: 15px;
+        font-weight: 700;
+        color: Palette.foreground;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            horizontal-stretch: 1;
+            accessible-label: @tr("Rule name");
+            placeholder-text: @tr("Rule name (1–64 characters)");
+            text <=> root.sched-name;
+            enabled: !root.read-only;
+        }
+        WheelComboBox {
+            label: @tr("Trigger type");
+            enabled: !root.read-only;
+            model: [@tr("Fixed time"), @tr("Sunrise"), @tr("Sunset")];
+            current-index <=> root.sched-trigger-kind;
+        }
+        if root.sched-trigger-kind == 0: LineEdit {
+            width: 96px;
+            accessible-label: @tr("Time HH:MM");
+            placeholder-text: "22:30";
+            text <=> root.sched-time;
+            enabled: !root.read-only;
+        }
+        if root.sched-trigger-kind != 0: LineEdit {
+            width: 112px;
+            accessible-label: @tr("Solar offset in minutes");
+            placeholder-text: @tr("Offset ±min");
+            text <=> root.sched-offset;
+            enabled: !root.read-only;
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        CheckBox { text: @tr("Mon"); checked <=> root.sched-mon; enabled: !root.read-only; }
+        CheckBox { text: @tr("Tue"); checked <=> root.sched-tue; enabled: !root.read-only; }
+        CheckBox { text: @tr("Wed"); checked <=> root.sched-wed; enabled: !root.read-only; }
+        CheckBox { text: @tr("Thu"); checked <=> root.sched-thu; enabled: !root.read-only; }
+        CheckBox { text: @tr("Fri"); checked <=> root.sched-fri; enabled: !root.read-only; }
+        CheckBox { text: @tr("Sat"); checked <=> root.sched-sat; enabled: !root.read-only; }
+        CheckBox { text: @tr("Sun"); checked <=> root.sched-sun; enabled: !root.read-only; }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            text: @tr("All");
+            enabled: !root.read-only;
+            clicked => {
+                root.sched-mon = true; root.sched-tue = true; root.sched-wed = true;
+                root.sched-thu = true; root.sched-fri = true; root.sched-sat = true; root.sched-sun = true;
+            }
+        }
+        Button {
+            text: @tr("Weekdays");
+            enabled: !root.read-only;
+            clicked => {
+                root.sched-mon = true; root.sched-tue = true; root.sched-wed = true;
+                root.sched-thu = true; root.sched-fri = true; root.sched-sat = false; root.sched-sun = false;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        RowText { text: @tr("Action:"); }
+        WheelComboBox {
+            horizontal-stretch: 1;
+            label: @tr("Schedule action");
+            enabled: !root.read-only;
+            model: root.sched-actions;
+            current-index <=> root.sched-action-index;
+        }
+        Button {
+            text: root.schedule-editing >= 0 ? @tr("Update rule") : @tr("Add rule");
+            primary: true;
+            enabled: !root.read-only;
+            clicked => { root.schedule-save(); }
+        }
+        Button {
+            text: @tr("Reset form");
+            enabled: !root.read-only;
+            clicked => { root.schedule-clear(); }
+        }
+    }
+    if root.automation-note != "": Text {
+        text: root.automation-note;
+        color: Palette.foreground;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: @tr("Back to controls");
+            clicked => { root.back(); }
+        }
+    }
+}

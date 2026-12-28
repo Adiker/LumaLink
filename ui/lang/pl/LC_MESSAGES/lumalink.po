@@ -724,3 +724,211 @@ msgstr "Wyłącz wszystkie"
 msgctxt "MainWindow"
 msgid "Power on all"
 msgstr "Włącz wszystkie"
+
+msgctxt "MainWindow"
+msgid "Automation"
+msgstr "Automatyzacja"
+
+msgctxt "MainWindow"
+msgid "Read state"
+msgstr "Odczytaj stan"
+
+msgctxt "MainWindow"
+msgid "Apply to editor"
+msgstr "Wczytaj do edytora"
+
+msgctxt "AutomationPage"
+msgid "Automation and settings"
+msgstr "Automatyzacja i ustawienia"
+
+msgctxt "AutomationPage"
+msgid "System tray and startup"
+msgstr "Zasobnik systemowy i start"
+
+msgctxt "AutomationPage"
+msgid "Minimize to tray on close"
+msgstr "Minimalizuj do zasobnika przy zamknięciu"
+
+msgctxt "AutomationPage"
+msgid "Hide to tray"
+msgstr "Schowaj do zasobnika"
+
+msgctxt "AutomationPage"
+msgid "Start with system (in tray)"
+msgstr "Uruchamiaj z systemem (w zasobniku)"
+
+msgctxt "AutomationPage"
+msgid "Desktop events"
+msgstr "Zdarzenia pulpitu"
+
+msgctxt "AutomationPage"
+msgid "On lock:"
+msgstr "Blokada ekranu:"
+
+msgctxt "AutomationPage"
+msgid "Action on screen lock"
+msgstr "Akcja przy blokadzie ekranu"
+
+msgctxt "AutomationPage"
+msgid "On unlock:"
+msgstr "Odblokowanie:"
+
+msgctxt "AutomationPage"
+msgid "Action on screen unlock"
+msgstr "Akcja przy odblokowaniu ekranu"
+
+msgctxt "AutomationPage"
+msgid "On suspend:"
+msgstr "Uśpienie:"
+
+msgctxt "AutomationPage"
+msgid "Action on suspend"
+msgstr "Akcja przed uśpieniem"
+
+msgctxt "AutomationPage"
+msgid "Offline schedules"
+msgstr "Harmonogramy offline"
+
+msgctxt "AutomationPage"
+msgid "Location (NOAA):"
+msgstr "Lokalizacja (NOAA):"
+
+msgctxt "AutomationPage"
+msgid "Latitude"
+msgstr "Szerokość geograficzna"
+
+msgctxt "AutomationPage"
+msgid "Lat (-90..90)"
+msgstr "Szer. (-90..90)"
+
+msgctxt "AutomationPage"
+msgid "Longitude"
+msgstr "Długość geograficzna"
+
+msgctxt "AutomationPage"
+msgid "Lon (-180..180)"
+msgstr "Dł. (-180..180)"
+
+msgctxt "AutomationPage"
+msgid "Save location"
+msgstr "Zapisz lokalizację"
+
+msgctxt "AutomationPage"
+msgid "Clear"
+msgstr "Wyczyść"
+
+msgctxt "AutomationPage"
+msgid "No saved schedule rules yet."
+msgstr "Brak zapisanych reguł harmonogramu."
+
+msgctxt "AutomationPage"
+msgid "Edit"
+msgstr "Edytuj"
+
+msgctxt "AutomationPage"
+msgid "Delete"
+msgstr "Usuń"
+
+msgctxt "AutomationPage"
+msgid "Edit schedule rule"
+msgstr "Edycja reguły harmonogramu"
+
+msgctxt "AutomationPage"
+msgid "New schedule rule"
+msgstr "Nowa reguła harmonogramu"
+
+msgctxt "AutomationPage"
+msgid "Rule name"
+msgstr "Nazwa reguły"
+
+msgctxt "AutomationPage"
+msgid "Rule name (1–64 characters)"
+msgstr "Nazwa reguły (1–64 znaki)"
+
+msgctxt "AutomationPage"
+msgid "Trigger type"
+msgstr "Typ wyzwalacza"
+
+msgctxt "AutomationPage"
+msgid "Fixed time"
+msgstr "Stała godzina"
+
+msgctxt "AutomationPage"
+msgid "Sunrise"
+msgstr "Wschód słońca"
+
+msgctxt "AutomationPage"
+msgid "Sunset"
+msgstr "Zachód słońca"
+
+msgctxt "AutomationPage"
+msgid "Time HH:MM"
+msgstr "Godzina GG:MM"
+
+msgctxt "AutomationPage"
+msgid "Solar offset in minutes"
+msgstr "Przesunięcie słoneczne w minutach"
+
+msgctxt "AutomationPage"
+msgid "Offset ±min"
+msgstr "Przesunięcie ±min"
+
+msgctxt "AutomationPage"
+msgid "Mon"
+msgstr "Pn"
+
+msgctxt "AutomationPage"
+msgid "Tue"
+msgstr "Wt"
+
+msgctxt "AutomationPage"
+msgid "Wed"
+msgstr "Śr"
+
+msgctxt "AutomationPage"
+msgid "Thu"
+msgstr "Cz"
+
+msgctxt "AutomationPage"
+msgid "Fri"
+msgstr "Pt"
+
+msgctxt "AutomationPage"
+msgid "Sat"
+msgstr "Sb"
+
+msgctxt "AutomationPage"
+msgid "Sun"
+msgstr "Nd"
+
+msgctxt "AutomationPage"
+msgid "All"
+msgstr "Wszystkie"
+
+msgctxt "AutomationPage"
+msgid "Weekdays"
+msgstr "Robocze"
+
+msgctxt "AutomationPage"
+msgid "Action:"
+msgstr "Akcja:"
+
+msgctxt "AutomationPage"
+msgid "Schedule action"
+msgstr "Akcja harmonogramu"
+
+msgctxt "AutomationPage"
+msgid "Update rule"
+msgstr "Zapisz zmiany"
+
+msgctxt "AutomationPage"
+msgid "Add rule"
+msgstr "Dodaj regułę"
+
+msgctxt "AutomationPage"
+msgid "Reset form"
+msgstr "Wyczyść formularz"
+
+msgctxt "AutomationPage"
+msgid "Back to controls"
+msgstr "Wróć do sterowania"

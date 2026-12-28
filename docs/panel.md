@@ -28,11 +28,13 @@ Kółko zmienia suwak o 5 jednostek, EQ o 1, a listę o jedną pozycję.
 
 ### Dostępność według profilu
 
-| Profil | W | CT | Efekty | Sceny sprzętowe | Mikrofon |
-|---|---|---|---:|---:|---|
-| MELK-OA21 A1 | nie | nie | 213 | 28 | tak |
-| Pozostałe MELK | wg nazwy | wg nazwy | 213 | 28 | tak |
-| Lotus (ELK, XSL, CLK) | tak | tak | 29 | brak | tak |
+| Profil | W | CT | Efekty | Szybkość efektu | Sceny sprzętowe | Mikrofon | Odczyt stanu GATT |
+|---|---|---|---:|---|---|---|---|
+| MELK-OA21 A1 | nie | nie | 213 | tak (osobna ramka) | 28 | tak | brak |
+| Pozostałe MELK | wg nazwy | wg nazwy | 213 | tak (osobna ramka) | 28 | tak | brak |
+| Lotus (ELK, XSL, CLK) | tak | tak | 29 | tak (osobna ramka) | brak | tak | brak |
+| Triones / Magic Home | tak | nie | 20 | tak (w ramce efektu) | brak | nie | opcjonalny (`FFD4` / `FFE4`) |
+| LEDnetWF SIMPLE | wg modelu | wg modelu | 20–23 | tak (w ramce efektu) | brak | wybrane modele | opcjonalny (`FF02`) |
 
 Tabela opisuje możliwości sterownika. [Odbiór F6 na Linuksie](f6-linux.md)
 potwierdził na jednym OA21 działanie mikrofonu i sceny Candlelight #4.
@@ -51,13 +53,17 @@ Po zmianie widoku przewijanie wraca na początek strony.
 Przy małej wysokości można przewijać zawartość. Od 1100 jednostek logicznych
 diagnostyka mieści się obok sterowania.
 
-## Diagnostyka i pomoc
+## Diagnostyka, automatyzacja i pomoc
 
-**Diagnostyka** pokazuje rodzinę, funkcje, stan sesji GATT, renderer, skalę
-i ostatnie zdarzenia. Historia obejmuje do 256 komunikatów w pamięci, bez
-nazw, adresów, identyfikatorów BLE ani surowych ramek. Komunikat o wysłaniu
-oznacza zakończenie zapisu przez transport. Po niepewnym wyniku sprawdź stan
-światła przed ręcznym ponowieniem.
+**Diagnostyka** pokazuje rodzinę, funkcje, stan sesji GATT, renderer, skalę,
+wybór adaptera Bluetooth i ostatnie zdarzenia. Historia obejmuje do 256 komunikatów
+w pamięci, bez nazw, adresów, identyfikatorów BLE ani surowych ramek. Komunikat o
+wysłaniu oznacza zakończenie zapisu przez transport. Po niepewnym wyniku sprawdź
+stan światła przed ręcznym ponowieniem.
+
+**Automatyzacja** (osobna zakładka na dolnym pasku) gromadzi ustawienia zasobnika
+systemowego, autostartu, zdarzeń pulpitu (blokada, odblokowanie, uśpienie — z
+obsługą scen lokalnych), lokalizacji NOAA oraz edytor harmonogramów offline.
 
 **Licencje i kod źródłowy** udostępnia wersję aplikacji, pełny tekst GPLv3,
 noty autorów i licencje z repozytorium bez połączenia z siecią. Przycisk

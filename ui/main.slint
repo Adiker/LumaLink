@@ -1,147 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { CheckBox, Button, ComboBox, LineEdit, TextEdit, ScrollView, Palette, Slider } from "std-widgets.slint";
+import { CheckBox, Button, LineEdit, TextEdit, ScrollView, Palette } from "std-widgets.slint";
+import { Channel, DeviceRow, Dot, Metric, RowText, ScheduleRow, WheelComboBox, WheelSlider } from "components/controls.slint";
+import { AutomationPage } from "pages/automation.slint";
 
-export struct DeviceRow { label: string, selected: bool, available: bool, detail: string }
+export { DeviceRow, ScheduleRow }
 export enum SceneAction { clear, load, add, selection, edit, set, remove, save, copy, delete, play, toggle, retry, cancel }
 export enum GroupAction { load, add, clear, create, update, delete }
 export enum Adjustment { white, ct, speed, effect, mic, sensitivity, eq }
-
-component Metric inherits VerticalLayout {
-    in property <string> label;
-    in property <string> value;
-    spacing: 6px;
-    Text { text: root.label; font-size: 14px; color: Palette.foreground; opacity: 0.72; }
-    Text { text: root.value; font-size: 20px; font-weight: 600; color: Palette.foreground; }
-}
-
-component RowText inherits Text {
-    vertical-alignment: center;
-    color: Palette.foreground;
-}
-
-component Dot inherits Rectangle {
-    in property <length> diameter: 10px;
-    in property <color> tint;
-    in property <color> outline: transparent;
-    width: root.diameter;
-    min-height: root.diameter;
-    Rectangle {
-        width: root.diameter;
-        height: root.diameter;
-        y: (parent.height - self.height) / 2;
-        border-radius: root.diameter / 2;
-        background: root.tint;
-        border-color: root.outline;
-        border-width: 1px;
-    }
-}
-
-component WheelSlider inherits TouchArea {
-    in property <string> description;
-    in property <int> limit;
-    in property <int> minimum: 0;
-    in property <int> wheel-step: 5;
-    in property <float> level;
-    callback edit(int);
-
-    changed level => { knob.value = root.level; }
-    scroll-event(event) => {
-        if !root.enabled || event.delta-y == 0px { return reject; }
-        let current = round(root.level);
-        let next = clamp(current + (event.delta-y > 0px ? root.wheel-step : -root.wheel-step), root.minimum, root.limit);
-        if next != current {
-            knob.value = next;
-            root.edit(next);
-        }
-        return accept;
-    }
-    knob := Slider {
-        width: 100%; height: 100%;
-        accessible-label: root.description;
-        enabled: root.enabled;
-        minimum: root.minimum; maximum: root.limit; step: 1;
-        value: root.level;
-        changed(v) => { if round(v) != round(root.level) { root.edit(round(v)); } }
-    }
-}
-
-component Channel inherits HorizontalLayout {
-    in property <string> label;
-    in property <color> tint;
-    in property <bool> active;
-    in property <string> description: root.label;
-    in property <int> limit: 255;
-    in property <int> minimum: 0;
-    in property <int> wheel-step: 5;
-    in property <float> level;
-    callback edit(int);
-    spacing: 12px;
-    Dot { tint: root.tint; }
-    RowText { width: 20px; text: root.label; font-weight: 600; }
-    WheelSlider {
-        horizontal-stretch: 1;
-        enabled: root.active;
-        description: root.description;
-        limit: root.limit;
-        level: root.level;
-        minimum: root.minimum; wheel-step: root.wheel-step;
-        edit(v) => { root.edit(v); }
-    }
-    RowText {
-        width: 50px; horizontal-alignment: right;
-        text: round(root.level) + (root.limit == 100 ? "%" : "");
-    }
-}
-
-component WheelComboBox inherits Rectangle {
-    in property <[string]> model;
-    in-out property <int> current-index: 0;
-    out property <string> current-value <=> box.current-value;
-    in property <bool> enabled: true;
-    in property <string> label;
-    callback selected(string);
-
-    min-width: box.min-width;
-    min-height: box.min-height;
-    preferred-width: box.preferred-width;
-    preferred-height: box.preferred-height;
-    vertical-stretch: 0;
-
-    TouchArea {
-        width: 100%;
-        height: 100%;
-        enabled: root.enabled;
-        scroll-event(event) => {
-            if !root.enabled || root.model.length <= 1 || event.delta-y == 0px {
-                return reject;
-            }
-            if event.delta-y < 0px {
-                if root.current-index < root.model.length - 1 {
-                    root.current-index = max(0, root.current-index + 1);
-                    root.selected(root.model[root.current-index]);
-                }
-                return accept;
-            }
-            if event.delta-y > 0px {
-                if root.current-index > 0 {
-                    root.current-index = min(root.model.length - 1, root.current-index - 1);
-                    root.selected(root.model[root.current-index]);
-                }
-                return accept;
-            }
-            return reject;
-        }
-        box := ComboBox {
-            width: 100%;
-            height: 100%;
-            accessible-label: root.label;
-            model: root.model;
-            current-index <=> root.current-index;
-            enabled: root.enabled;
-            selected(value) => { root.selected(value); }
-        }
-    }
-}
 
 export component MainWindow inherits Window {
     title: "LumaLink";
@@ -252,10 +117,44 @@ export component MainWindow inherits Window {
     callback hide-to-tray();
     in-out property <bool> autostart;
     callback toggle-autostart(bool);
+    in property <[string]> hook-actions;
     in-out property <int> lock-hook-index;
+    in-out property <int> unlock-hook-index;
     in-out property <int> suspend-hook-index;
     callback change-lock-hook(int);
+    callback change-unlock-hook(int);
     callback change-suspend-hook(int);
+    in property <string> next-schedule;
+    in property <string> solar-today;
+    in-out property <string> location-lat;
+    in-out property <string> location-lon;
+    callback save-location(string, string);
+    callback clear-location();
+    in property <[ScheduleRow]> schedule-rows;
+    in property <int> schedule-editing: -1;
+    in-out property <string> sched-name;
+    in-out property <bool> sched-mon: true;
+    in-out property <bool> sched-tue: true;
+    in-out property <bool> sched-wed: true;
+    in-out property <bool> sched-thu: true;
+    in-out property <bool> sched-fri: true;
+    in-out property <bool> sched-sat: true;
+    in-out property <bool> sched-sun: true;
+    in-out property <int> sched-trigger-kind;
+    in-out property <string> sched-time: "22:00";
+    in-out property <string> sched-offset: "0";
+    in property <[string]> sched-actions;
+    in-out property <int> sched-action-index;
+    in property <string> automation-note;
+    callback schedule-toggle(int);
+    callback schedule-edit(int);
+    callback schedule-delete(int);
+    callback schedule-save();
+    callback schedule-clear();
+    in property <bool> can-query-state;
+    in property <string> reported-state;
+    callback query-state();
+    callback apply-reported-state();
     in property <bool> can-brightness: true;
     callback copy-diagnostics();
     in property <bool> can-white;
@@ -284,8 +183,8 @@ export component MainWindow inherits Window {
     in property <string> source;
     in property <[string]> documents;
     in-out property <float> light: 50;
-    private property <float> white-level: 50;
-    private property <float> warm: 50;
+    in-out property <float> white-level: 50;
+    in-out property <float> warm: 50;
     in-out property <float> speed: 50;
     in property <bool> can-effect-brightness;
     in property <bool> can-candle;
@@ -864,8 +763,8 @@ export component MainWindow inherits Window {
                                 }
                                 if root.can-speed && !root.scenes: HorizontalLayout {
                                     spacing: 10px;
-                                    Channel { label: "↠"; tint: #ba8bff; level: root.speed; edit(v) => {root.speed = v; root.live-adjust(Adjustment.speed, v);} active: root.live && (root.family != "LEDnetWF" || root.effects.length > 0); limit: 100; description: @tr("Speed"); }
-                                    Button { text: @tr("Send speed"); enabled: root.live && (root.family != "LEDnetWF" || root.effects.length > 0); clicked => {root.adjust(Adjustment.speed,round(root.speed));} }
+                                    Channel { label: "↠"; tint: #ba8bff; level: root.speed; edit(v) => {root.speed = v; root.live-adjust(Adjustment.speed, v);} active: root.live && (root.family == "MELK" || root.family == "Lotus" || root.effects.length > 0); limit: 100; description: @tr("Speed"); }
+                                    Button { text: @tr("Send speed"); enabled: root.live && (root.family == "MELK" || root.family == "Lotus" || root.effects.length > 0); clicked => {root.adjust(Adjustment.speed,round(root.speed));} }
                                 }
                             }
                             if root.tab == 3: VerticalLayout {
@@ -916,7 +815,25 @@ export component MainWindow inherits Window {
                                 }
                                 Rectangle { horizontal-stretch: 1; }
                             }
-                            Text { text: @tr("The preview and sliders show your selection. The controller does not report the light’s state."); color: Palette.foreground; opacity: 0.8; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: root.reported-state != "" ? root.reported-state : @tr("The preview and sliders show your selection. The controller does not report the light’s state.");
+                                    color: Palette.foreground;
+                                    opacity: 0.85;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                if root.reported-state != "": Button {
+                                    text: @tr("Apply to editor");
+                                    clicked => { root.apply-reported-state(); }
+                                }
+                                if root.can-query-state && root.live: Button {
+                                    text: @tr("Read state");
+                                    clicked => { root.query-state(); }
+                                }
+                            }
                         }
                         if root.page == 1: VerticalLayout {
                             max-width: root.side ? clamp(root.width * 0.30, 330px, 540px) : parent.width;
@@ -947,41 +864,6 @@ export component MainWindow inherits Window {
                                     clicked => { root.refresh-adapters(); }
                                 }
                             }
-                            HorizontalLayout {
-                                spacing: 8px;
-                                CheckBox {
-                                    text: @tr("Minimize to tray on close");
-                                    checked <=> root.minimize-to-tray;
-                                    toggled => { root.toggle-tray(self.checked); }
-                                }
-                                Rectangle { horizontal-stretch: 1; }
-                                if root.tray-active: Button {
-                                    text: @tr("Hide to tray");
-                                    clicked => { root.hide-to-tray(); }
-                                }
-                            }
-                            CheckBox {
-                                text: @tr("Start with system (in tray)");
-                                checked <=> root.autostart;
-                                toggled => { root.toggle-autostart(self.checked); }
-                            }
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: @tr("On lock:"); color: Palette.foreground; vertical-alignment: center; }
-                                WheelComboBox {
-                                    label: @tr("Action on screen lock");
-                                    model: [@tr("Do nothing"), @tr("Power off all"), @tr("Power on all")];
-                                    current-index <=> root.lock-hook-index;
-                                    selected(value) => { root.change-lock-hook(self.current-index); }
-                                }
-                                Text { text: @tr("On suspend:"); color: Palette.foreground; vertical-alignment: center; }
-                                WheelComboBox {
-                                    label: @tr("Action on suspend");
-                                    model: [@tr("Do nothing"), @tr("Power off all"), @tr("Power on all")];
-                                    current-index <=> root.suspend-hook-index;
-                                    selected(value) => { root.change-suspend-hook(self.current-index); }
-                                }
-                            }
                             Text { text: @tr("History without names or addresses · newest events first"); color: Palette.foreground; wrap: word-wrap; }
                             TextEdit { accessible-label: @tr("Event history"); height: root.side ? clamp(root.height - 440px, 240px, 640px) : clamp(root.height - 500px, 174px, 560px); read-only: true; text: root.history; }
                             HorizontalLayout {
@@ -990,6 +872,50 @@ export component MainWindow inherits Window {
                                 Button { text: @tr("Back to controls"); clicked => {root.page=0;} }
                             }
                         }
+                    }
+                    if root.page == 5: AutomationPage {
+                        read-only: root.read-only;
+                        minimize-to-tray <=> root.minimize-to-tray;
+                        tray-active: root.tray-active;
+                        autostart <=> root.autostart;
+                        toggle-tray(v) => { root.toggle-tray(v); }
+                        hide-to-tray => { root.hide-to-tray(); }
+                        toggle-autostart(v) => { root.toggle-autostart(v); }
+                        hook-actions: root.hook-actions;
+                        lock-hook-index <=> root.lock-hook-index;
+                        unlock-hook-index <=> root.unlock-hook-index;
+                        suspend-hook-index <=> root.suspend-hook-index;
+                        change-lock-hook(i) => { root.change-lock-hook(i); }
+                        change-unlock-hook(i) => { root.change-unlock-hook(i); }
+                        change-suspend-hook(i) => { root.change-suspend-hook(i); }
+                        next-schedule: root.next-schedule;
+                        solar-today: root.solar-today;
+                        location-lat <=> root.location-lat;
+                        location-lon <=> root.location-lon;
+                        save-location(lat, lon) => { root.save-location(lat, lon); }
+                        clear-location => { root.clear-location(); }
+                        schedule-rows: root.schedule-rows;
+                        schedule-editing: root.schedule-editing;
+                        sched-name <=> root.sched-name;
+                        sched-mon <=> root.sched-mon;
+                        sched-tue <=> root.sched-tue;
+                        sched-wed <=> root.sched-wed;
+                        sched-thu <=> root.sched-thu;
+                        sched-fri <=> root.sched-fri;
+                        sched-sat <=> root.sched-sat;
+                        sched-sun <=> root.sched-sun;
+                        sched-trigger-kind <=> root.sched-trigger-kind;
+                        sched-time <=> root.sched-time;
+                        sched-offset <=> root.sched-offset;
+                        sched-actions: root.sched-actions;
+                        sched-action-index <=> root.sched-action-index;
+                        automation-note: root.automation-note;
+                        schedule-toggle(i) => { root.schedule-toggle(i); }
+                        schedule-edit(i) => { root.schedule-edit(i); }
+                        schedule-delete(i) => { root.schedule-delete(i); }
+                        schedule-save => { root.schedule-save(); }
+                        schedule-clear => { root.schedule-clear(); }
+                        back => { root.page = 0; }
                     }
                     if root.page == 2: VerticalLayout {
                         spacing: 10px;
@@ -1015,6 +941,7 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 spacing: 8px;
                 if !root.probe: Button { text: root.page == 4 ? @tr("Controls") : @tr("Scenes"); primary:root.page==4;clicked => {root.manage=false;root.page=root.page==4?0:4;} }
+                if !root.probe: Button { text: @tr("Automation"); primary: root.page == 5; clicked => {root.manage=false; root.page=root.page==5?0:5;} }
                 if !root.probe: Button { text: @tr("Diagnostics"); primary: root.page == 1; clicked => {root.manage=false; root.page=root.page==1?0:1;} }
                 if !root.probe: Button { text: @tr("Licences and source code"); primary: root.page == 2; clicked => {root.manage=false;root.page=root.page==2?0:2;} }
                 if root.probe || (root.width > 950px && !root.save-error): RowText {

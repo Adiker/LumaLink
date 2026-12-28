@@ -597,6 +597,8 @@ impl Library {
                 next.validate()?;
                 self.data = next;
                 editor.load(ui, &self.data, index);
+                self.render_automation(ui, false);
+                self.notify_scheduler();
                 self.save(ui);
                 return Ok(());
             }

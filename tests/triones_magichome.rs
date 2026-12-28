@@ -330,3 +330,150 @@ async fn session_drives_triones_and_magichome_without_speculative_writes() {
         );
     }
 }
+
+#[tokio::test]
+async fn triones_and_magichome_effect_speed_and_gatt_notification_readback() {
+    use lumalink::protocol::triones::{
+        MAGICHOME_NOTIFY_CHAR, MAGICHOME_NOTIFY_SERVICE, TRIONES_NOTIFY_CHAR,
+        TRIONES_NOTIFY_SERVICE,
+    };
+
+    for (driver, name, cat, svc_uuid, write_uuid, notify_svc, notify_char) in [
+        (
+            Driver::Triones,
+            "Triones-SPEED",
+            Catalog::Triones,
+            TRIONES_SERVICE,
+            TRIONES_WRITE_CHAR,
+            TRIONES_NOTIFY_SERVICE,
+            TRIONES_NOTIFY_CHAR,
+        ),
+        (
+            Driver::MagicHome,
+            "LEDnetSPEED",
+            Catalog::MagicHome,
+            MAGICHOME_SERVICE,
+            MAGICHOME_WRITE_CHAR,
+            MAGICHOME_NOTIFY_SERVICE,
+            MAGICHOME_NOTIFY_CHAR,
+        ),
+    ] {
+        let c = candidate(Some(name), None);
+        let matched = protocol::identify(&c).unwrap();
+        assert_eq!(matched.driver, driver);
+        assert_eq!(
+            matched.profile.outputs[&Output::Main].speed,
+            Some(Percent::ZERO..=Percent::FULL)
+        );
+        let enc = matched.encoder().unwrap();
+        // Standalone Command::Speed is rejected; combined Mode::Effect speed is encoded.
+        assert!(
+            enc.encode(Output::Main, Command::Speed(Percent::FULL))
+                .is_err()
+        );
+        let key = catalog::entries(cat)[0].key;
+        for (pct, expected_byte) in [(0, 31u8), (50, 16u8), (100, 1u8)] {
+            let frames = enc
+                .encode(
+                    Output::Main,
+                    Command::Mode(Mode::Effect {
+                        key,
+                        speed: Some(Percent::try_from(pct).unwrap()),
+                        brightness: None,
+                    }),
+                )
+                .unwrap();
+            assert_eq!(
+                frames[0].as_slice(),
+                &[0xBB, key.id as u8, expected_byte, 0x44]
+            );
+        }
+
+        // Verify state query frame and 12-byte status notification parsing.
+        assert_eq!(
+            enc.state_query_frame().unwrap().as_slice(),
+            &[0xEF, 0x01, 0x77]
+        );
+        let notify_attr = Attribute {
+            service: notify_svc,
+            characteristic: notify_char,
+        };
+        let status_rgb = [
+            0x66, 0x01, 0x23, 0x41, 0x21, 0x10, 0xAA, 0xBB, 0xCC, 0x00, 0x01, 0x99,
+        ];
+        let parsed = enc.parse_notification(notify_attr, &status_rgb).unwrap();
+        assert_eq!(parsed.power, Some(true));
+        assert_eq!(
+            parsed.mode,
+            Some(Mode::Rgb(Rgb {
+                red: 0xAA,
+                green: 0xBB,
+                blue: 0xCC,
+            }))
+        );
+        assert_eq!(
+            enc.parse_notification(notify_attr, &[0x66, 0x01, 0x23]),
+            None
+        );
+
+        let gatt = vec![
+            Service {
+                uuid: svc_uuid,
+                characteristics: vec![Characteristic {
+                    uuid: write_uuid,
+                    write: true,
+                    write_without_response: true,
+                    notify: false,
+                }],
+            },
+            Service {
+                uuid: notify_svc,
+                characteristics: vec![Characteristic {
+                    uuid: notify_char,
+                    write: false,
+                    write_without_response: false,
+                    notify: true,
+                }],
+            },
+        ];
+        let target = matched.verify_gatt(&gatt).unwrap();
+        assert_eq!(target.notify, Some(notify_attr));
+
+        let trace = Trace::new();
+        let steps = [
+            Phase::Connect,
+            Phase::Discover,
+            Phase::Subscribe,
+            Phase::Write,
+            Phase::Disconnect,
+        ]
+        .into_iter()
+        .map(|p| Step(p, Duration::ZERO, Ok(())));
+        let mut link = MockLink::new(trace.clone(), c.binding.clone(), gatt, steps);
+        link.notifications
+            .push_back((Duration::from_millis(5), status_rgb.to_vec()));
+        let (session, worker) =
+            Session::spawn(DeviceId(NonZeroU128::new(43).unwrap()), c, link).unwrap();
+        let mut updates = session.observe();
+        session.connect().unwrap();
+        while updates.latest().reported.is_none() {
+            updates.changed().await.unwrap();
+        }
+        assert!(updates.latest().can_query_state);
+        assert_eq!(updates.latest().reported.unwrap().look, parsed);
+        session.request_state().unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        session.close();
+        worker.await.unwrap();
+
+        let writes: Vec<Vec<u8>> = trace
+            .snapshot()
+            .into_iter()
+            .filter_map(|r| match r.action {
+                Action::Write(_, bytes, _) => Some(bytes),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(writes, vec![vec![0xEF, 0x01, 0x77]]);
+    }
+}

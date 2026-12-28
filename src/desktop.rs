@@ -12,6 +12,7 @@ pub enum DesktopEvent {
     Lock,
     Unlock,
     Suspend,
+    Resume,
 }
 
 pub type Callback = Arc<dyn Fn(DesktopEvent) + Send + Sync + 'static>;
@@ -109,10 +110,12 @@ mod platform {
                         _ = &mut stop_sleep_rx => break,
                         msg = stream.next() => {
                             let Some(Ok(msg)) = msg else { break };
-                            if let Ok(sleeping) = msg.body().deserialize::<bool>()
-                                && sleeping
-                            {
-                                callback(DesktopEvent::Suspend);
+                            if let Ok(sleeping) = msg.body().deserialize::<bool>() {
+                                callback(if sleeping {
+                                    DesktopEvent::Suspend
+                                } else {
+                                    DesktopEvent::Resume
+                                });
                             }
                         }
                     }
@@ -160,6 +163,7 @@ mod platform {
     const WM_POWERBROADCAST: u32 = 0x0218;
     const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
     const PBT_APMSUSPEND: usize = 0x0004;
+    const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
     const WTS_SESSION_LOCK: usize = 0x7;
     const WTS_SESSION_UNLOCK: usize = 0x8;
     const NOTIFY_FOR_THIS_SESSION: u32 = 0;
@@ -256,10 +260,19 @@ mod platform {
                 }
                 return 0;
             }
-            WM_POWERBROADCAST if !cb_ptr.is_null() && w_param == PBT_APMSUSPEND => {
+            WM_POWERBROADCAST if !cb_ptr.is_null() => {
                 let cb = unsafe { &*cb_ptr };
-                cb(DesktopEvent::Suspend);
-                return 0;
+                match w_param {
+                    PBT_APMSUSPEND => {
+                        cb(DesktopEvent::Suspend);
+                        return 0;
+                    }
+                    PBT_APMRESUMEAUTOMATIC => {
+                        cb(DesktopEvent::Resume);
+                        return 0;
+                    }
+                    _ => {}
+                }
             }
             WM_CLOSE => {
                 unsafe { DestroyWindow(hwnd) };
