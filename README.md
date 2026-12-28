@@ -45,6 +45,7 @@ verifies the matching writable GATT characteristic before enabling controls.
 | Triones / HappyLighting | FFD5 / FFD9 | `Triones-`, `Triones+`, `QHM-`, `LEDBlue-` | 20 | — |
 | Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` (except `LEDnetWF`) | 20 | — |
 | Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20–23 | — |
+| Govee BLE | `...1910` / `...2b11` | `Govee_H`, `ihoment_H`, `GBK_H` | — | — |
 
 **LEDnetWF is experimental.** A user confirmed the new effect controls on a Mini RGB (`0x33`). Other models still need hardware testing.
 A successful GATT write does not confirm a visible change. See [limitations and test plan](docs/lednetwf.md).

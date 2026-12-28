@@ -87,6 +87,7 @@ pub enum Action {
     Sleep {
         minutes: Option<u64>,
     },
+    Query,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -112,6 +113,7 @@ Usage:
   lumalink ctl [--standalone] [--config PATH] ct <0-100> (--device NAME | --group NAME | --all)
   lumalink ctl [--standalone] [--config PATH] effect <ID> [--speed 0-100] [--brightness 1-100] [--scene] (--device NAME | --group NAME | --all)
   lumalink ctl sleep <MINUTES|off>
+  lumalink ctl query
   lumalink ctl --version
   lumalink ctl --help";
 
@@ -394,6 +396,12 @@ pub fn parse_args(raw: &[String]) -> Result<Invocation, String> {
             };
             Action::Sleep { minutes }
         }
+        "query" => {
+            if rest.len() != 1 {
+                return Err(format!("Unexpected arguments for 'query'.\n\n{USAGE}"));
+            }
+            Action::Query
+        }
         other => return Err(format!("Unknown subcommand '{other}'.\n\n{USAGE}")),
     };
     Ok(Invocation {
@@ -453,6 +461,7 @@ fn to_ipc_request(action: &Action) -> Option<IpcRequest> {
             target: target.to_ipc(),
         }),
         Action::Sleep { minutes } => Some(IpcRequest::Sleep { minutes: *minutes }),
+        Action::Query => Some(IpcRequest::QueryState),
         Action::Help | Action::Version | Action::List { .. } => None,
     }
 }
@@ -807,11 +816,15 @@ pub fn run(args: &[String]) -> ExitCode {
                 eprintln!("Sleep timer requires a running LumaLink GUI/tray session.");
                 return ExitCode::FAILURE;
             }
+            Action::Query => {
+                eprintln!("State query requires a running LumaLink GUI/tray session.");
+                return ExitCode::FAILURE;
+            }
             _ => {}
         }
     } else if matches!(
         invocation.action,
-        Action::Status { .. } | Action::Show | Action::Sleep { .. }
+        Action::Status { .. } | Action::Show | Action::Sleep { .. } | Action::Query
     ) {
         eprintln!(
             "This command requires a running LumaLink GUI/tray instance (omit --standalone)."
@@ -935,7 +948,8 @@ pub fn run(args: &[String]) -> ExitCode {
         | Action::List { .. }
         | Action::Status { .. }
         | Action::Show
-        | Action::Sleep { .. } => unreachable!(),
+        | Action::Sleep { .. }
+        | Action::Query => unreachable!(),
     };
     let targets = match targets {
         Ok(t) => t,
@@ -1013,6 +1027,8 @@ mod tests {
             parse_args(&sv(&["sleep", "off"])).unwrap().action,
             Action::Sleep { minutes: None }
         );
+        assert_eq!(parse_args(&sv(&["query"])).unwrap().action, Action::Query);
+        assert!(parse_args(&sv(&["query", "extra"])).is_err());
         assert_eq!(
             parse_args(&sv(&[
                 "--standalone",

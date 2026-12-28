@@ -542,6 +542,31 @@ pub(super) async fn run(
                             Some(serde_json::json!({ "sleep_active": false })),
                         ));
                     }
+                    IpcCommand::QueryState => {
+                        let mut queried = 0usize;
+                        for lane in &lanes {
+                            if let Some(session) = &lane.session
+                                && session.request_state().is_ok()
+                            {
+                                queried += 1;
+                            }
+                        }
+                        if queried > 0 {
+                            message = crate::i18n::text(
+                                "Wysłano zapytanie o stan kontrolera…",
+                                "Requested controller state…",
+                            )
+                            .into();
+                            let _ = reply.send(crate::ipc::IpcResponse::ok(
+                                format!("Requested state from {queried} device(s)."),
+                                Some(serde_json::json!({ "queried": queried })),
+                            ));
+                        } else {
+                            let _ = reply.send(crate::ipc::IpcResponse::err(
+                                "No ready device supports GATT state readback.",
+                            ));
+                        }
+                    }
                     IpcCommand::Apply(batch) => {
                         let count = batch.len();
                         let _ = reply.send(crate::ipc::IpcResponse::ok(

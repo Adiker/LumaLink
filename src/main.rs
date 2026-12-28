@@ -891,6 +891,7 @@ fn handle_ipc_request(
         IpcRequest::Sleep { minutes } => {
             send_ctrl(control::IpcCommand::Sleep(minutes.map(|m| m * 60)), reply);
         }
+        IpcRequest::QueryState => send_ctrl(control::IpcCommand::QueryState, reply),
         IpcRequest::Scene { name } => {
             let prepared = library.lock().unwrap().prepare_scene_by_name(&name);
             match prepared {

@@ -28,6 +28,7 @@ use tokio::{
 pub enum IpcCommand {
     Status,
     Sleep(Option<u64>),
+    QueryState,
     Apply(Vec<crate::scenes::Play>),
     Toggle {
         targets: Vec<(DeviceId, Option<Target>, Option<lumalink::model::Binding>)>,
@@ -459,6 +460,10 @@ pub async fn run(
                     let _ = reply.send(crate::ipc::IpcResponse::err(
                         "No active session for sleep timer.",
                     ));
+                    continue;
+                }
+                IpcCommand::QueryState => {
+                    let _ = reply.send(crate::ipc::IpcResponse::err("No active session to query."));
                     continue;
                 }
                 IpcCommand::Apply(plays) => {

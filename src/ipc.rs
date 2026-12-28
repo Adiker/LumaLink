@@ -75,6 +75,7 @@ pub enum IpcRequest {
     Sleep {
         minutes: Option<u64>,
     },
+    QueryState,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

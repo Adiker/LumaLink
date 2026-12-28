@@ -1,3 +1,15 @@
+# LumaLink 0.6.0
+
+- Dodano eksperymentalną obsługę kontrolerów i taśm **Govee BLE** ([dokumentacja](docs/govee.md), `Govee_H*`, `ihoment_H*`, `GBK_H*`, usługa `...1910` / zapis `...2b11` / opcjonalne powiadomienia `...2b10`) z rozróżnieniem wariantów `govee_rgb` (`33 05 02`, jasność 0–255) i `govee_rgbic` (`33 05 15 01 ... FF 7F`, jasność 0–100), 20-bajtowym kodowaniem z sumą XOR bez alokacji sterty oraz pasywnym i na-żądanie odczytem stanu `0xAA`.
+- Przebudowano narzędzie diagnostyczne [`ble_probe`](docs/ble.md) na pełny rejestr wieloprotokołowy (wszystkie 5 rodzin: `fff0`, `triones`, `magichome`, `lednetwf`, `govee`) oraz dodano tryb `--dump <NAZWA> [--json]` generujący zanonimizowany zrzut usług i charakterystyk GATT bez żadnych zapisów i bez adresów MAC.
+- Dodano polecenie CLI `lumalink ctl query` (odczyt stanu GATT na żądanie przez lokalne IPC) oraz dokładną etykietę aktywnego sterownika i wariantu w **Diagnostyce** i zanonimizowanym raporcie diagnostycznym (także dla profili bez katalogu efektów).
+
+**English**
+
+- Added experimental support for **Govee BLE** strips and bulbs ([docs](docs/govee.md), `Govee_H*`, `ihoment_H*`, `GBK_H*`, service `...1910` / write `...2b11` / optional notify `...2b10`) covering both `govee_rgb` (`33 05 02`, 0–255 brightness) and `govee_rgbic` (`33 05 15 01 ... FF 7F`, 0–100 brightness), zero-allocation 20-byte XOR framing, and passive/on-demand `0xAA` state readback.
+- Upgraded the [`ble_probe`](docs/ble.md) diagnostic example to the full multi-protocol registry (`fff0`, `triones`, `magichome`, `lednetwf`, `govee`) and added `--dump <NAME> [--json]` to produce anonymized, read-only GATT service/characteristic dumps for hardware reports without MAC addresses or writes.
+- Added the `lumalink ctl query` CLI subcommand (on-demand GATT state query over local IPC) and explicit driver/variant labels in **Diagnostics** and exported diagnostic reports (including profiles without an effect catalogue).
+
 # LumaLink 0.5.0
 
 - Dodano obsługę pojedynczej instancji (single-instance) przy uruchamianiu GUI: ponowne uruchomienie `lumalink` przywołuje istniejące okno przez lokalne IPC zamiast otwierać duplikat (również z trybu `--tray`).

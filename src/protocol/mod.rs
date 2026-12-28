@@ -7,6 +7,7 @@
 
 pub mod catalog;
 pub mod fff0;
+pub mod govee;
 pub mod lednetwf;
 pub mod triones;
 
@@ -79,6 +80,34 @@ pub fn short_uuid(uuid: u128) -> String {
     }
 }
 
+/// Format a Bluetooth UUID in canonical 128-bit dashed form (or 4-hex SIG short form).
+pub fn full_uuid(uuid: u128) -> String {
+    if (uuid & BT_BASE_MASK) == BT_BASE_UUID && (uuid >> 112) == 0 {
+        format!("{:04X}", (uuid >> 96) as u16)
+    } else {
+        let b = uuid.to_be_bytes();
+        format!(
+            "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+            b[0],
+            b[1],
+            b[2],
+            b[3],
+            b[4],
+            b[5],
+            b[6],
+            b[7],
+            b[8],
+            b[9],
+            b[10],
+            b[11],
+            b[12],
+            b[13],
+            b[14],
+            b[15]
+        )
+    }
+}
+
 impl GattTarget {
     pub fn label(self) -> String {
         format!(
@@ -115,6 +144,7 @@ impl Match<'_> {
             }
             Driver::Triones | Driver::MagicHome => triones::verify_gatt(self.driver, services),
             Driver::LednetWf => lednetwf::verify_gatt(services),
+            Driver::Govee => govee::verify_gatt(services),
         }
     }
 
@@ -130,6 +160,7 @@ pub enum DriverEncoder {
     Triones(triones::Encoder),
     MagicHome(triones::Encoder),
     LednetWf(lednetwf::Encoder),
+    Govee(govee::Encoder),
 }
 
 impl DriverEncoder {
@@ -139,13 +170,18 @@ impl DriverEncoder {
             Self::Triones(_) => Driver::Triones,
             Self::MagicHome(_) => Driver::MagicHome,
             Self::LednetWf(_) => Driver::LednetWf,
+            Self::Govee(_) => Driver::Govee,
         }
     }
 
     /// Optional non-lighting initialization frames sent before entering Ready.
     pub const fn init_frames(&self) -> &'static [EncodedFrame] {
         match self {
-            Self::Fff0(_) | Self::Triones(_) | Self::MagicHome(_) | Self::LednetWf(_) => &[],
+            Self::Fff0(_)
+            | Self::Triones(_)
+            | Self::MagicHome(_)
+            | Self::LednetWf(_)
+            | Self::Govee(_) => &[],
         }
     }
 
@@ -156,6 +192,7 @@ impl DriverEncoder {
             Self::Fff0(_) => None,
             Self::Triones(enc) | Self::MagicHome(enc) => enc.state_query_frame(),
             Self::LednetWf(enc) => enc.state_query_frame(),
+            Self::Govee(enc) => enc.state_query_frame(),
         }
     }
 
@@ -165,6 +202,7 @@ impl DriverEncoder {
             Self::Fff0(_) => None,
             Self::Triones(enc) | Self::MagicHome(enc) => enc.parse_notification(payload),
             Self::LednetWf(enc) => enc.parse_notification(payload),
+            Self::Govee(enc) => enc.parse_notification(payload),
         }
     }
 
@@ -179,6 +217,7 @@ impl DriverEncoder {
                 .map(|frames| frames.into_iter().map(EncodedFrame::from_array).collect()),
             Self::Triones(enc) | Self::MagicHome(enc) => enc.encode(output, command),
             Self::LednetWf(enc) => enc.encode(output, command),
+            Self::Govee(enc) => enc.encode(output, command),
         }
     }
 }
@@ -190,6 +229,7 @@ pub const fn driver_name(driver: Driver) -> &'static str {
         Driver::Triones => "triones",
         Driver::MagicHome => "magichome",
         Driver::LednetWf => "lednetwf",
+        Driver::Govee => "govee",
     }
 }
 
@@ -222,6 +262,12 @@ pub fn identify(candidate: &Candidate) -> Result<Match<'_>, NameError> {
         }),
         lednetwf::identify(candidate).map(|m| Match {
             driver: Driver::LednetWf,
+            name: m.name,
+            source: m.source,
+            profile: m.profile,
+        }),
+        govee::identify(candidate).map(|m| Match {
+            driver: Driver::Govee,
             name: m.name,
             source: m.source,
             profile: m.profile,
@@ -262,6 +308,7 @@ pub fn profile_for(driver: Driver, name: &str) -> Option<Profile> {
         Driver::Fff0 => fff0::profile(name),
         Driver::Triones | Driver::MagicHome => triones::profile(driver, name),
         Driver::LednetWf => lednetwf::profile(name),
+        Driver::Govee => govee::profile(name),
     }
 }
 
@@ -274,6 +321,7 @@ pub fn profile(name: &str) -> Option<Profile> {
         Driver::Triones,
         Driver::MagicHome,
         Driver::LednetWf,
+        Driver::Govee,
     ] {
         if let Some(p) = profile_for(driver, name) {
             if found.is_some() {
@@ -294,6 +342,7 @@ pub fn encoder(driver: Driver, name: &str) -> Option<DriverEncoder> {
             triones::Encoder::new(Driver::MagicHome, name).map(DriverEncoder::MagicHome)
         }
         Driver::LednetWf => lednetwf::Encoder::new(name).map(DriverEncoder::LednetWf),
+        Driver::Govee => govee::Encoder::new(name).map(DriverEncoder::Govee),
     }
 }
 

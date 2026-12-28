@@ -27,10 +27,17 @@ Tylko dla własnego, dostępnego kontrolera można jawnie zażądać odkrycia GA
 
 ```sh
 cargo run --locked --example ble_probe -- --gatt "MELK-OA21   A1"
+cargo run --locked --example ble_probe -- --gatt "Govee_H6159_A1B2"
+cargo run --locked --example ble_probe -- --dump "LEDnetWF010033C5C1F6" [--json]
 ```
 
-W przykładzie są trzy spacje przed `A1`, zgodnie z nazwą odczytaną
-na sprzęcie w [Etapie 10](control.md). Program wymaga dokładnej nazwy z pominięciem wielkości liter ASCII,
+Narzędzie `ble_probe` (od `v0.6.0` wieloprotokołowe: `fff0`, `triones`,
+`magichome`, `lednetwf`, `govee`) w trybie `--gatt` weryfikuje zgodność usług
+i charakterystyk dla dowolnego rozpoznanego sterownika, a w trybie `--dump`
+(opcjonalnie `--json`) generuje zanonimizowany zrzut wszystkich odkrytych usług
+i charakterystyk GATT (bez adresów MAC i bez pełnych nazw prywatnych) — również
+dla nieobsługiwanych jeszcze modeli. W przykładzie są trzy spacje przed `A1`,
+zgodnie z nazwą odczytaną na sprzęcie w [Etapie 10](control.md). Program wymaga dokładnej nazwy z pominięciem wielkości liter ASCII,
 jednego pasującego wpisu, bieżącej obserwacji i rozpoznania profilu.
 Nazwa sama w sobie nie uwierzytelnia urządzenia. Program pomija urządzenie
 zgłoszone jako już połączone. Limity wynoszą 15 s na połączenie, 20 s na

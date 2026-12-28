@@ -35,6 +35,7 @@ Kółko zmienia suwak o 5 jednostek, EQ o 1, a listę o jedną pozycję.
 | Lotus (ELK, XSL, CLK) | tak | tak | 29 | tak (osobna ramka) | brak | tak | brak |
 | Triones / Magic Home | tak | nie | 20 | tak (w ramce efektu) | brak | nie | opcjonalny (`FFD4` / `FFE4`) |
 | LEDnetWF SIMPLE | wg modelu | wg modelu | 20–23 | tak (w ramce efektu) | brak | wybrane modele | opcjonalny (`FF02`) |
+| Govee BLE (RGB / RGBIC) | nie | nie | — | nie | brak | nie | opcjonalny (`2b10`) |
 
 Tabela opisuje możliwości sterownika. [Odbiór F6 na Linuksie](f6-linux.md)
 potwierdził na jednym OA21 działanie mikrofonu i sceny Candlelight #4.

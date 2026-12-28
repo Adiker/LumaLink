@@ -536,7 +536,7 @@ impl<L: Link> Worker<L> {
             c.status.can_query_state = listen_notify
                 && matches!(
                     self.encoder.driver(),
-                    Driver::LednetWf | Driver::Triones | Driver::MagicHome
+                    Driver::LednetWf | Driver::Triones | Driver::MagicHome | Driver::Govee
                 );
         }
         tokio::task::yield_now().await;

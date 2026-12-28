@@ -101,6 +101,7 @@ export component MainWindow inherits Window {
         root.sync-history();
     }
     in property <string> family;
+    in property <string> driver-label;
     in property <string> gatt-target;
     in property <string> gatt-mode;
     in property <bool> sleep-active;
@@ -333,7 +334,7 @@ export component MainWindow inherits Window {
                     spacing: clamp((root.height - 480px) / 14, 8px, 22px);
                     HorizontalLayout {
                         spacing: 12px;
-                        RowText { text: root.multi ? @tr("Group") : root.family == "" ? @tr("Device") : root.family; font-size: 19px; font-weight: 700; }
+                        RowText { text: root.multi ? @tr("Group") : root.family != "" ? root.family : root.driver-label != "" ? root.driver-label : @tr("Device"); font-size: 19px; font-weight: 700; }
                         if root.multi: Button {
                             enabled: root.ready || root.idle; text: @tr("Targets (") + root.target-count + ")";
                             primary: root.page == 3;
@@ -841,8 +842,8 @@ export component MainWindow inherits Window {
                             alignment: start;
                             spacing: 10px;
                             Text { text: @tr("Diagnostics  ·  ") + root.renderer + "  ·  " + round(root.scale*100) + "%"; wrap: word-wrap; font-size: 18px; font-weight: 700; color: Palette.foreground; }
-                            Text { text: (root.multi && root.target-count > 0 && root.family == "" ? @tr("BLE / mixed") : root.family == "" ? @tr("No profile selected") : (root.family == "Triones" ? "triones / " : root.family == "MagicHome" ? "magichome / " : root.family == "LEDnetWF" ? "lednetwf / " : "fff0 / ") + root.family) + "     ·     GATT  " + (root.ready ? ((root.gatt-target != "" ? root.gatt-target : "GATT") + " · " + @tr("ready") + (root.gatt-mode != "" ? " (" + root.gatt-mode + ")" : "")) : root.idle || root.scanning ? @tr("no session") : root.closing ? @tr("closing") : @tr("connecting and verifying")); color: Palette.foreground; wrap: word-wrap; }
-                            if root.family != "": Text {
+                            Text { text: (root.multi && root.target-count > 0 && root.family == "" ? @tr("BLE / mixed") : root.driver-label != "" ? root.driver-label : root.family == "" ? @tr("No profile selected") : (root.family == "Triones" ? "triones / " : root.family == "MagicHome" ? "magichome / " : root.family == "LEDnetWF" ? "lednetwf / " : "fff0 / ") + root.family) + "     ·     GATT  " + (root.ready ? ((root.gatt-target != "" ? root.gatt-target : "GATT") + " · " + @tr("ready") + (root.gatt-mode != "" ? " (" + root.gatt-mode + ")" : "")) : root.idle || root.scanning ? @tr("no session") : root.closing ? @tr("closing") : @tr("connecting and verifying")); color: Palette.foreground; wrap: word-wrap; }
+                            if root.family != "" || root.driver-label != "": Text {
                                 text: @tr("RGB  ·  Brightness") + (root.can-white ? "  ·  W" : "") + (root.can-ct ? "  ·  CT" : "") + (root.can-mic ? @tr("  ·  Microphone") : "") + (root.can-scene ? @tr("  ·  Built-in scenes") : "");
                                 color: Palette.foreground; wrap: word-wrap;
                             }

@@ -45,6 +45,7 @@ Bluetooth, a po połączeniu weryfikuje zgodną zapisywalną charakterystykę GA
 | Triones / HappyLighting | FFD5 / FFD9 | `Triones-`, `Triones+`, `QHM-`, `LEDBlue-` | 20 | — |
 | Magic Home / Zengge BLE | FFE5 / FFE9 | `LEDnet` (poza `LEDnetWF`) | 20 | — |
 | Zengge LEDnetWF | FFFF / FF01 | `LEDnetWF` | 20–23 | — |
+| Govee BLE | `...1910` / `...2b11` | `Govee_H`, `ihoment_H`, `GBK_H` | — | — |
 
 **LEDnetWF jest eksperymentalny.** Użytkownik potwierdził działanie nowych regulatorów efektów na Mini RGB (`0x33`). Pozostałe modele wymagają prób sprzętowych.
 Zapis GATT nie potwierdza zmiany światła. Sprawdź [ograniczenia i plan testu](docs/lednetwf.md).

@@ -238,10 +238,32 @@ pub fn profile(ui: &MainWindow, p: Option<&Profile>) {
         .cloned()
         .unwrap_or_default();
     capabilities(ui, caps);
+    let label = match p {
+        None => "",
+        Some(p) => match p.key.driver {
+            Driver::Fff0 => match p.outputs.get(&Output::Main).and_then(|c| c.effects) {
+                Some(Catalog::Melk) => "fff0 / MELK",
+                Some(Catalog::Lotus) => "fff0 / Lotus",
+                _ => "fff0",
+            },
+            Driver::Triones => "triones / Triones",
+            Driver::MagicHome => "magichome / MagicHome",
+            Driver::LednetWf => "lednetwf / LEDnetWF",
+            Driver::Govee => {
+                if p.key.variant == "govee_rgbic" {
+                    "govee / Govee RGBIC"
+                } else {
+                    "govee / Govee RGB"
+                }
+            }
+        },
+    };
+    ui.set_driver_label(label.into());
 }
 
 pub fn capabilities(ui: &MainWindow, caps: lumalink::model::Capabilities) {
     ui.invoke_cancel_live();
+    ui.set_driver_label(SharedString::default());
     ui.set_family(
         match caps.effects {
             Some(Catalog::Melk) => "MELK",
@@ -588,8 +610,11 @@ pub fn diagnostic_report(ui: &MainWindow, events: &[String]) -> String {
     let size = ui.window().size();
     let scale = (ui.window().scale_factor() * 100.0).round() as i32;
     let family = ui.get_family();
+    let driver_label = ui.get_driver_label();
     let profile = if ui.get_multi() && ui.get_target_count() > 0 && family.is_empty() {
         "mixed".to_string()
+    } else if !driver_label.is_empty() {
+        driver_label.to_string()
     } else if family.is_empty() {
         "none".to_string()
     } else {

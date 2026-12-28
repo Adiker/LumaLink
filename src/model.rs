@@ -178,6 +178,7 @@ pub enum Driver {
     Triones,
     MagicHome,
     LednetWf,
+    Govee,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

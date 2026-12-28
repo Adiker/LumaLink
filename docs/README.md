@@ -14,7 +14,7 @@ The detailed guides and engineering reports below are in Polish.
 | Zmienić język interfejsu | [Polski i angielski](configuration.md#język-interfejsu) |
 | Zainstalować lub zaktualizować program | [Pakiety dla Linuksa i Windows](packaging.md) · [Wybór wariantu AUR](packaging.md#trzy-warianty-aur) |
 | Połączyć pierwszą taśmę | [Pierwsze uruchomienie](quickstart.md) · [Problemy z połączeniem](quickstart.md#gdy-urządzenie-nie-odpowiada) |
-| Sprawdzić model kontrolera | [Ograniczenia LEDnetWF · PL/EN](lednetwf.md) · [Rozpoznawane nazwy](fff0-identification.md#rozpoznawanie) · [Wyniki prób na sprzęcie](f6.md) |
+| Sprawdzić model kontrolera | [Ograniczenia LEDnetWF · PL/EN](lednetwf.md) · [Govee BLE · PL/EN](govee.md) · [Rozpoznawane nazwy](fff0-identification.md#rozpoznawanie) · [Wyniki prób na sprzęcie](f6.md) |
 | Ustawić kolor, biel, efekt lub mikrofon | [Panel sterowania i funkcje poszczególnych modeli](panel.md) |
 | Zapamiętać urządzenie lub zmienić adapter | [Nazwy, ponowne powiązanie i plik konfiguracji](configuration.md) |
 | Wysłać jedno polecenie do kilku taśm | [Wybór urządzeń i grupy](groups.md) |
